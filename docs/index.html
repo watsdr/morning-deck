@@ -53,10 +53,13 @@
       <section class="cleared" id="cleared" hidden>
         <div class="sunrise" aria-hidden="true">
           <div class="rays"></div>
+          <img class="fx-rays" src="assets/fx/cleared-rays.svg" alt="" width="260" height="260">
           <div class="sun"></div>
           <div class="horizon"></div>
+          <img class="fx-burst" id="fxBurst" alt="" width="180" height="180" hidden>
         </div>
         <h2>All caught up</h2>
+        <p class="cleared-streak" id="clearedStreak" hidden><img class="fx-flame" src="assets/v2/streak-flame-v2.svg" alt="" width="24" height="24"><span id="clearedStreakN"></span></p>
         <p class="cleared-sub" id="clearedSub">Nothing waiting on you right now.</p>
         <div class="summary-chips" id="summaryChips"></div>
         <ul class="summary-list" id="summaryList"></ul>
@@ -114,7 +117,7 @@
     <div class="panel-backdrop" data-close="settings"></div>
     <section class="panel" id="settingsPanel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
       <div class="grabber" aria-hidden="true"></div>
-      <div class="panel-head"><h3 id="settingsTitle">Settings</h3><button type="button" class="panel-x" data-close="settings" aria-label="Close settings">✕</button></div>
+      <div class="panel-head"><h3 id="settingsTitle">Settings</h3><button type="button" class="panel-x" data-close="settings" aria-label="Close settings"><svg class="pk-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#i-skip"/></svg></button></div>
       <div class="set-list">
         <button type="button" class="set-row" id="historyBtn">
           <span class="set-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></span>
@@ -137,6 +140,26 @@
           <span class="set-txt"><b>Notify me</b><small id="notifyHint">A morning ping when cards are waiting</small></span>
           <input type="checkbox" class="switch" id="notifyToggle" role="switch">
         </label>
+        <label class="set-row" for="soundToggle">
+          <span class="set-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9Z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg></span>
+          <span class="set-txt"><b>Sound</b><small>Soft swish and tap per swipe</small></span>
+          <input type="checkbox" class="switch" id="soundToggle" role="switch">
+        </label>
+        <label class="set-row" for="ambientToggle">
+          <span class="set-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/></svg></span>
+          <span class="set-txt"><b>Morning ambience</b><small>Quiet background bed (needs Sound on)</small></span>
+          <input type="checkbox" class="switch" id="ambientToggle" role="switch">
+        </label>
+        <label class="set-row" for="hapticsToggle">
+          <span class="set-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="8" height="18" rx="2"/><path d="M4 8v8M20 8v8"/></svg></span>
+          <span class="set-txt"><b>Haptics</b><small>A light buzz when a swipe locks in</small></span>
+          <input type="checkbox" class="switch" id="hapticsToggle" role="switch" checked>
+        </label>
+        <label class="set-row" for="reduceFxToggle">
+          <span class="set-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M8 12h8"/></svg></span>
+          <span class="set-txt"><b>Reduce effects</b><small>Calmer motion (also follows your phone setting)</small></span>
+          <input type="checkbox" class="switch" id="reduceFxToggle" role="switch">
+        </label>
         <div class="set-row set-theme">
           <span class="set-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"/></svg></span>
           <span class="set-txt"><b>Theme</b></span>
@@ -153,7 +176,7 @@
     <div class="panel-backdrop" data-close="history"></div>
     <section class="panel panel-tall" id="historyPanel" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
       <div class="grabber" aria-hidden="true"></div>
-      <div class="panel-head"><h3 id="historyTitle">History</h3><button type="button" class="panel-x" data-close="history" aria-label="Close history">✕</button></div>
+      <div class="panel-head"><h3 id="historyTitle">History</h3><button type="button" class="panel-x" data-close="history" aria-label="Close history"><svg class="pk-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#i-skip"/></svg></button></div>
       <p class="panel-sub" id="historySub">Loading…</p>
       <ol class="hist-list" id="historyList"></ol>
     </section>
@@ -163,7 +186,7 @@
     <div class="panel-backdrop" data-close="recap"></div>
     <section class="panel panel-tall" id="recapPanel" role="dialog" aria-modal="true" aria-labelledby="recapTitle">
       <div class="grabber" aria-hidden="true"></div>
-      <div class="panel-head"><h3 id="recapTitle">This week</h3><button type="button" class="panel-x" data-close="recap" aria-label="Close weekly recap">✕</button></div>
+      <div class="panel-head"><h3 id="recapTitle">This week</h3><button type="button" class="panel-x" data-close="recap" aria-label="Close weekly recap"><svg class="pk-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#i-skip"/></svg></button></div>
       <div class="ins-scroll" id="recapBody"><p class="panel-sub">Loading…</p></div>
     </section>
   </div>
@@ -171,7 +194,7 @@
     <div class="panel-backdrop" data-close="insights"></div>
     <section class="panel panel-tall" id="insightsPanel" role="dialog" aria-modal="true" aria-labelledby="insightsTitle">
       <div class="grabber" aria-hidden="true"></div>
-      <div class="panel-head"><h3 id="insightsTitle">Insights</h3><button type="button" class="panel-x" data-close="insights" aria-label="Close insights">✕</button></div>
+      <div class="panel-head"><h3 id="insightsTitle">Insights</h3><button type="button" class="panel-x" data-close="insights" aria-label="Close insights"><svg class="pk-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#i-skip"/></svg></button></div>
       <div class="ins-scroll" id="insightsBody"><p class="panel-sub">Loading…</p></div>
     </section>
   </div>

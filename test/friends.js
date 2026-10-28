@@ -1,4 +1,4 @@
-// Morning Deck for Friends: end-to-end check at 412x915 (Pixel-like, touch).
+// Morning Deck for Friends: end-to-end check at 412x915 (Pixel-like, touch), or MDF_VIEWPORT=WxH.
 // Usage: node test/friends.js <base-url-of-friends-app> [screenshot-dir]
 //   e.g. node test/friends.js http://127.0.0.1:8796/morning-deck/friends/ screenshots-friends
 // Real network: Open-Meteo (weather), RSS (a direct-CORS feed + the rss2json relay), a real ICS link (expected CORS block).
@@ -15,7 +15,9 @@ const CHROME = process.env.CHROME || '/usr/bin/google-chrome';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const checks = {};
 const ok = (n, c, info) => { checks[n] = { ok: !!c, ...(info !== undefined ? { info } : {}) }; console.log(c ? 'PASS' : 'FAIL', n, info !== undefined ? JSON.stringify(info).slice(0, 400) : ''); };
-const DEVICE = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, timezoneId: 'America/New_York', locale: 'en-US',
+// MDF_VIEWPORT=390x844 runs the same checks at an iPhone-size viewport (default 412x915).
+const [VW, VH] = (process.env.MDF_VIEWPORT || '412x915').split('x').map(Number);
+const DEVICE = { viewport: { width: VW, height: VH }, deviceScaleFactor: VW === 390 ? 3 : 2.625, isMobile: true, hasTouch: true, timezoneId: 'America/New_York', locale: 'en-US',
   userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' };
 // Expected console noise: the deliberate CORS-blocked ICS fetch and the GitHub notifications 403.
 const EXPECTED = [/feeds\.bbci\.co\.uk.*blocked by CORS policy/i, /calendar\.google\.com.*(CORS|Access-Control)/i, /Failed to load resource.*(403|404)/i, /blocked by CORS policy.*calendar\.google\.com/i, /net::ERR_FAILED/i];

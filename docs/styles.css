@@ -13,7 +13,7 @@
   --tap3: #38b6ff;
   --ink: #1d1832;
   --ink-2: #4b4566;
-  --ink-3: #8a84a3;
+  --ink-3: #6b6585; /* AAA polish: was #8a84a3 (3.5:1 on the card); now >= 5:1 */
   --card: #fffdfb;
   --spring: cubic-bezier(.2, 1.35, .35, 1);
   --ease-out: cubic-bezier(.16, 1, .3, 1);
@@ -160,13 +160,12 @@ button { font: inherit; color: inherit; }
     radial-gradient(90% 45% at 100% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%),
     linear-gradient(180deg, #fffefd, #fbf7f3);
   color: var(--ink);
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, .9) inset,
-    0 30px 60px -18px rgba(14, 6, 48, .55),
-    0 12px 24px -12px rgba(14, 6, 48, .35);
+  /* material: 1 px inner highlight + key light from top-left, ambient, contact (static: painted once, never animated) */
+  box-shadow: var(--card-hi), var(--card-key), var(--card-amb), var(--card-contact);
   transform-origin: 50% 85%;
-  transform: translate3d(0, calc(var(--depth) * 15px), 0) scale(calc(1 - var(--depth) * .05));
-  transition: transform .5s var(--spring), opacity .35s, filter .35s;
+  /* depth: 1.00 / .96 / .92, offset down 14 px per step */
+  transform: translate3d(0, calc(var(--depth) * 14px), 0) scale(calc(1 - var(--depth) * .04));
+  transition: transform .55s var(--spring-soft), opacity .35s, filter .35s;
   user-select: none; -webkit-user-select: none;
   touch-action: none;
   overflow: hidden;
@@ -175,13 +174,30 @@ button { font: inherit; color: inherit; }
   cursor: grab;
 }
 .card.dragging { transition: none; cursor: grabbing; }
+:root {
+  --spring-soft: cubic-bezier(.22, 1.28, .4, 1); /* ~K300/C26 feel for the promoted card */
+  --card-hi: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 0 0 1px rgba(255, 255, 255, .35);
+  --card-key: 14px 30px 56px -20px rgba(14, 6, 48, .55);
+  --card-amb: 0 10px 34px -10px rgba(14, 6, 48, .28);
+  --card-contact: 0 2px 4px -1px rgba(14, 6, 48, .35);
+}
+html[data-theme="light"] {
+  --card-key: 14px 28px 50px -22px rgba(60, 30, 90, .38);
+  --card-amb: 0 10px 30px -12px rgba(60, 30, 90, .2);
+  --card-contact: 0 2px 4px -1px rgba(60, 30, 90, .22);
+}
+/* subtle paper grain until Asset Smith's noise.webp tile lands: static overlay, opacity-only */
+.card::after { content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; opacity: .28;
+  background: url(assets/noise.webp) repeat; background-size: 128px 128px; mix-blend-mode: soft-light; }
+.card-ring { box-shadow: inset 0 0 0 3px var(--glow, transparent), inset 0 0 28px 2px var(--glow, transparent) !important; }
+html.reduce-fx .card, html.reduce-fx .card * { transition-duration: .01s !important; animation-duration: .01s !important; animation-iteration-count: 1 !important; }
 /* Own GPU layers for what moves: the top card (and its stamp/glow overlays, which fade with opacity only) and the two
    cards that rise behind it. Decorative loops inside cards animate transform/opacity only (compositor). */
 .card[data-depth="0"], .card[data-depth="1"], .card[data-depth="2"], .card.flying { will-change: transform; }
 .card[data-depth="0"] .card-wash, .card[data-depth="0"] .card-ring { will-change: opacity; }
 .card[data-depth="0"] .stamp { will-change: opacity, scale; }
-.card[data-depth="1"] { filter: brightness(.94) saturate(.9); }
-.card[data-depth="2"] { filter: brightness(.86) saturate(.8); }
+.card[data-depth="1"] { filter: brightness(.92) saturate(.9); }
+.card[data-depth="2"] { filter: brightness(.82) saturate(.8); }
 .card[data-depth="3"] { opacity: 0; }
 /* Only the top card shows edge hints / stamps / glow. Back cards stay fully opaque (no wash-out), just dimmed. */
 .card:not([data-depth="0"]) .stamp,
@@ -288,6 +304,12 @@ button { font: inherit; color: inherit; }
   text-shadow: 0 1px 0 rgba(255, 255, 255, .6);
   box-shadow: 0 8px 24px -8px currentColor;
 }
+.stamp-ico { display: inline-block; width: .8em; height: .8em; margin-right: .2em; vertical-align: -.08em; flex: none; background: currentColor;
+  -webkit-mask: var(--ico) center / contain no-repeat; mask: var(--ico) center / contain no-repeat; }
+.stamp-right .stamp-ico { --ico: url(assets/stamp-yes.svg); }
+.stamp-left .stamp-ico { --ico: url(assets/stamp-no.svg); }
+.stamp-up .stamp-ico { --ico: url(assets/stamp-later.svg); }
+.stamp-down .stamp-ico { --ico: url(assets/stamp-handback.svg); }
 .stamp-right { max-width: 74%; color: var(--right); top: 56px; left: 22px; rotate: -14deg; transform-origin: left center; }
 .stamp-left { max-width: 74%; color: var(--left); top: 56px; right: 22px; rotate: 14deg; transform-origin: right center; }
 .stamp-up { color: var(--up); bottom: 96px; left: 50%; translate: -50% 0; rotate: -6deg; }
@@ -798,3 +820,144 @@ html[data-theme="light"] .app-tile { background: rgba(255, 255, 255, .7); border
 .card.card-due-today { outline: 2px solid #ffd666; outline-offset: -2px; }
 @media (prefers-reduced-motion: no-preference) { .card.card-overdue .due-line.due-over { animation: dueThrob 2.4s ease-in-out 2; } }
 @keyframes dueThrob { 50% { filter: brightness(1.18); } }
+
+/* ---------- AAA asset pack v1 (merged: tokens/motion that don't clash; transform/opacity motion only) ---------- */
+:root { --aaa-accent-2: #ff8c5a; --aaa-shadow-contact: 0 2px 4px -1px rgba(0, 0, 0, .35); }
+/* Backgrounds: Aurora under the dark sky, Paper under the light sky (the sun glow stays on top). */
+.sky { background:
+    radial-gradient(120% 60% at 50% 112%, rgba(255, 179, 122, .85) 0%, rgba(242, 119, 110, .55) 22%, rgba(160, 64, 150, 0) 60%),
+    url(assets/bg/bg-aurora.webp) center / cover, #1d1442; }
+html[data-theme="light"] .sky { background:
+    radial-gradient(120% 60% at 50% 112%, rgba(255, 210, 168, .9) 0%, rgba(255, 176, 160, .45) 25%, rgba(255, 190, 200, 0) 60%),
+    url(assets/bg/bg-paper.webp) center / cover, #f8efe6; }
+/* Pack icons (sprite, currentColor) */
+.pk-icon { width: 20px; height: 20px; fill: none; stroke: none; color: currentColor; display: block; }
+.panel-x { display: inline-grid; place-items: center; }
+/* Bot emblems on the source badge */
+.avatar.avatar-emblem { background: none; box-shadow: none; }
+.avatar.avatar-emblem img { width: 44px; height: 44px; display: block; pointer-events: none; }
+.sheet-bot .avatar.avatar-emblem img { width: 38px; height: 38px; }
+/* Cleared celebration: light rays + streak flame */
+.sunrise .fx-rays { position: absolute; left: 50%; bottom: -130px; width: 260px; height: 260px; margin-left: -130px; opacity: .75; pointer-events: none;
+  animation: fxRaysIn 1.6s var(--ease-out) both, md-ray-spin 30s linear infinite; }
+@keyframes fxRaysIn { from { opacity: 0; transform: translateY(90px); } }
+@keyframes md-ray-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+.cleared-streak { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 10px; padding: 5px 12px 5px 8px; border-radius: 999px;
+  font-size: 13.5px; font-weight: 800; background: rgba(255, 140, 90, .16); border: 1px solid rgba(255, 140, 90, .35); animation: popIn .7s .4s var(--spring) both; }
+.cleared-streak[hidden] { display: none !important; }
+.fx-flame { width: 18px; height: 23px; transform-origin: 50% 100%; animation: md-flame .9s ease-in-out infinite; }
+@keyframes md-flame { 0%, 100% { transform: scaleY(1) translateY(0); } 50% { transform: scaleY(1.08) translateY(-1px); } }
+/* First-run tour: ghost hand demonstrates the current gesture */
+.tour-card { position: relative; }
+.tour-icon .tour-svg { width: 56px; height: 56px; }
+.tour-hand { position: absolute; left: 50%; top: 50%; width: 120px; height: 120px; margin: -60px 0 0 -60px; pointer-events: none; opacity: 0;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, .3)); animation: ghostR 2.2s ease-in-out .3s infinite; }
+.tour-card[data-g="left"] .tour-hand { animation-name: ghostL; }
+.tour-card[data-g="up"] .tour-hand { animation-name: ghostU; }
+.tour-card[data-g="down"] .tour-hand { animation-name: ghostD; }
+.tour-card[data-g="tap3"] .tour-hand { animation-name: ghostTap; }
+@keyframes ghostR { 0% { opacity: 0; transform: translateX(-30px); } 15% { opacity: 1; } 70% { opacity: 1; transform: translateX(70px); } 85%, 100% { opacity: 0; transform: translateX(80px); } }
+@keyframes ghostL { 0% { opacity: 0; transform: translateX(30px); } 15% { opacity: 1; } 70% { opacity: 1; transform: translateX(-70px); } 85%, 100% { opacity: 0; transform: translateX(-80px); } }
+@keyframes ghostU { 0% { opacity: 0; transform: translateY(30px); } 15% { opacity: 1; } 70% { opacity: 1; transform: translateY(-70px); } 85%, 100% { opacity: 0; transform: translateY(-80px); } }
+@keyframes ghostD { 0% { opacity: 0; transform: translateY(-30px); } 15% { opacity: 1; } 70% { opacity: 1; transform: translateY(70px); } 85%, 100% { opacity: 0; transform: translateY(80px); } }
+@keyframes ghostTap { 0%, 100% { opacity: 0; transform: scale(1); } 10% { opacity: 1; } 18%, 38%, 58% { transform: scale(.85); } 28%, 48%, 68% { transform: scale(1); } 80% { opacity: 1; } }
+/* Reduced motion / Reduce effects: everything still, hand shown as a static hint, rays still. */
+@media (prefers-reduced-motion: reduce) {
+  .sunrise .fx-rays, .fx-flame { animation: none !important; }
+  .tour-hand { animation: none !important; opacity: .85; }
+}
+html.reduce-fx .sunrise .fx-rays, html.reduce-fx .fx-flame { animation: none !important; }
+html.reduce-fx .tour-hand { animation: none !important; opacity: .85; }
+
+/* ---------- AAA asset pack v2 (transform/opacity only; off under reduced motion + Reduce effects) ---------- */
+/* Lit card: key light from top-left + edge ambient occlusion + rim, as static overlays on the existing light material
+   (pack's dark card-lit.svg body would fight the light card, so only its lighting layers are adopted). */
+.card-lit { position: absolute; inset: 0; pointer-events: none; border-radius: inherit; z-index: -1; /* above the card background, below content (card is a stacking context) */
+  background: url(assets/v2.1/card-lit-light.svg) center / 100% 100% no-repeat; }
+/* v2.1: transparent light overlay (warm key light, lilac AO, gradient rim) for the #fffdfb card in BOTH themes —
+   cards stay light in dark theme, so the pack's opaque card-lit-dark.svg body is intentionally not used. Static, no animation. */
+/* Direction glow: pack edge-glow image for the pending direction, opacity driven by --pull (0..1) on this element only */
+.card-edge { position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  opacity: var(--pull, 0); background: center / 100% 100% no-repeat; }
+.card-edge[data-dir="right"] { background-image: url(assets/v2/edge-glow-right.svg); }
+.card-edge[data-dir="left"] { background-image: url(assets/v2/edge-glow-left.svg); }
+.card-edge[data-dir="up"] { background-image: url(assets/v2/edge-glow-up.svg); }
+.card-edge[data-dir="down"] { background-image: url(assets/v2/edge-glow-down.svg); }
+.card[data-depth="0"] .card-edge { will-change: opacity; }
+.card:not([data-depth="0"]) .card-edge { opacity: 0 !important; }
+/* Aurora depth: layered light blobs over the v1 aurora (dark theme only) */
+.sky { background:
+    radial-gradient(120% 60% at 50% 112%, rgba(255, 179, 122, .85) 0%, rgba(242, 119, 110, .55) 22%, rgba(160, 64, 150, 0) 60%),
+    url(assets/v2/aurora-depth.webp) center / cover, url(assets/bg/bg-aurora.webp) center / cover, #1d1442; }
+/* Confetti burst at the sun on clear */
+.sunrise .fx-burst { position: absolute; left: 50%; bottom: -40px; width: 180px; height: 180px; margin-left: -90px; pointer-events: none; }
+.fx-flame { width: 22px; height: 22px; }
+@media (prefers-reduced-motion: reduce) { .sunrise .fx-burst { display: none !important; } }
+html.reduce-fx .sunrise .fx-burst { display: none !important; }
+
+/* ---------- AAA phone polish (2026-10-26) ---------- */
+/* Typography: long questions clamp instead of pushing the body and hints off the card */
+.card h2 { flex: none; overflow-wrap: break-word; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
+.card h2.title-long { font-size: 21px; line-height: 1.22; -webkit-line-clamp: 5; }
+.card h2.title-xl { font-size: 19px; line-height: 1.25; -webkit-line-clamp: 6; }
+.card h2.title-long ~ .body, .card h2.title-xl ~ .body { -webkit-line-clamp: 3; font-size: 15px; }
+@media (max-width: 380px) {
+  .card { padding-left: 20px; padding-right: 20px; }
+  .card h2 { font-size: 23px; }
+  .card h2.title-long { font-size: 19.5px; }
+  .card h2.title-xl { font-size: 18px; }
+  .brand h1 { font-size: 18px; }
+  .app-tiles { gap: 6px; padding-left: 16px; padding-right: 16px; }
+  .app-tile { padding: 6px 8px; font-size: 12.5px; gap: 4px; }
+  .app-tile-ico { font-size: 14px; }
+  .topbar { padding-left: 16px; padding-right: 16px; }
+}
+@media (max-height: 700px) { .card h2.title-long, .card h2.title-xl { font-size: 18px; -webkit-line-clamp: 4; } }
+.brand h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
+.brand p { line-height: 1.3; }
+.meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip { line-height: 1.2; }
+/* Gesture labels: stay legible on any card colour and never spill off the card */
+.stamp { overflow-wrap: break-word; text-wrap: balance; }
+.hint { opacity: .9; font-size: 12px; }
+.hint.active { text-shadow: 0 1px 2px rgba(0, 0, 0, .25); }
+/* Tap targets >= 44px (WCAG 2.5.5 / platform HIG) */
+.icon-btn { position: relative; }
+.icon-btn::before, .act-undo::before, .act-tap3::before { content: ''; position: absolute; inset: -3px; border-radius: inherit; } /* 46px hit area, same visual size so the title keeps its room */
+.panel-x { width: 44px; height: 44px; display: grid; place-items: center; flex: none; }
+.app-tile { min-height: 44px; }
+.qbtn { min-height: 44px; }
+#readAloudBtn, #voiceAnswerBtn { min-height: 44px; }
+.toast-act { min-height: 36px; position: relative; }
+.toast-act::before, .install-btn::before, .switch::before { content: ''; position: absolute; inset: -8px -4px; }
+.install-btn { position: relative; }
+.switch::before { inset: -8px -2px; border-radius: 999px; }
+/* Contrast (WCAG AA) */
+.act span { color: rgba(255, 255, 255, .94); font-size: 11px; text-shadow: 0 1px 3px rgba(10, 4, 40, .55); }
+html[data-theme="light"] .act span { color: var(--ink-2); text-shadow: 0 1px 2px rgba(255, 255, 255, .7); }
+.safety { color: rgba(255, 255, 255, .8); }
+.brand p { color: rgba(255, 255, 255, .8); }
+html[data-theme="light"] .panel { --p-ink-3: rgba(36, 18, 63, .68); }
+.panel { --p-ink-3: rgba(255, 255, 255, .62); }
+.tap-hint { color: var(--ink-2); }
+/* Focus: a visible ring for keyboard / switch users, never on touch */
+:where(button, a, [role="button"], input, textarea, .ins-row):focus-visible { outline: 3px solid #38b6ff; outline-offset: 2px; }
+.switch:focus-visible { outline-offset: 3px; }
+.act:focus-visible { outline-offset: 3px; }
+/* Consistent radii */
+.icon-btn, .app-tile, .panel-x { border-radius: 14px; }
+/* Safe areas: keep header and sides clear of notches / rounded corners */
+.app { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+/* Reduce effects / reduced motion: sheets and panels fade instead of sliding; no blur cost */
+html.reduce-fx .panel, html.reduce-fx .sheet, html.reduce-fx .install-sheet, html.reduce-fx .panel-backdrop, html.reduce-fx .sheet-backdrop,
+html.reduce-fx .toast, html.reduce-fx .tour-wrap, html.reduce-fx .cleared, html.reduce-fx .cleared * { animation-duration: .01s !important; transition-duration: .01s !important; }
+html.reduce-fx .tour-wrap { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(12, 8, 30, .9); }
+html.reduce-fx .blob, html.reduce-fx .stars { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .tour-wrap { -webkit-backdrop-filter: none; backdrop-filter: none; } }
+/* 360px phones: the brand keeps its full name; the logo yields first when the install pill takes room */
+@media (max-width: 380px) {
+  .topbar { gap: 6px; }
+  .brand h1 { font-size: 17.5px; }
+  .counter { min-width: 46px; padding: 0 8px; }
+  .topbar:has(.install-btn:not([hidden])) .logo { display: none; }
+}

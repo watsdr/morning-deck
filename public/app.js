@@ -4,7 +4,9 @@
 (() => {
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
-  const TZ = 'America/New_York';
+  // assets/ sits next to app.js in every build (owner server at /, Pages demo, friends/), so resolve from the script itself
+  const ASSETS = new URL('assets/', (document.currentScript && document.currentScript.src) || location.href).href;
+  const TZ = window.MD_TZ || 'America/New_York'; // the friends app sets the device's own time zone
   const DIRS = ['right', 'left', 'up', 'down'];
   const COLORS = { right: '#19c37d', left: '#ff4f6d', up: '#ffaa1f', down: '#8b7cf6', tap3: '#38b6ff', undo: '#b08b2e' };
   const ICONS = {
@@ -58,7 +60,7 @@
       'priority_urgent', 'undo', 'streak', 'new_questions'];
     const bufs = {}, ready = {}; let loading = false;
     function fetchCue(n) {
-      return (ready[n] = ready[n] || fetch(`/assets/sfx/${n}.ogg`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+      return (ready[n] = ready[n] || fetch(`${ASSETS}sfx/${n}.ogg`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
         .then((a) => new Promise((ok, no) => ctx.decodeAudioData(a, ok, no))).then((b) => { bufs[n] = b; return b; }));
     }
     function load() {
@@ -175,7 +177,7 @@
   async function loadConfig() {
     try {
       const c = await api('/api/config');
-      Object.assign(config, { demo: !!c.demo, uploads: c.uploads !== false, greetingName: c.greetingName || '' });
+      Object.assign(config, { demo: !!c.demo, uploads: c.uploads !== false, greetingName: c.greetingName || '', clearedNote: c.clearedNote || '', snoozeNote: c.snoozeNote }); // notes: friends app wording
       try { localStorage.setItem(NAME_KEY, config.greetingName); } catch (_) {}
     } catch (_) { /* older server or offline: keep cached values */ }
     greeting();
@@ -203,7 +205,9 @@
   // One code path: the app always talks to /api/*. Normally that's the server; in the static demo (GitHub Pages,
   // window.MD_STATIC_DEMO, or ?demo=static) an in-browser mock answers instead. Nothing else changes.
   const STATIC_DEMO = window.MD_STATIC_DEMO === true || /\.github\.io$/i.test(location.hostname) || new URLSearchParams(location.search).get('demo') === 'static';
-  const rawFetch = STATIC_DEMO ? mockApi() : (path, opts) => fetch(path, opts);
+  // window.MD_API_FETCH: a page can plug in its own /api/* implementation (the friends app answers from this browser's storage).
+  const LOCAL_API = typeof window.MD_API_FETCH === 'function';
+  const rawFetch = LOCAL_API ? window.MD_API_FETCH : STATIC_DEMO ? mockApi() : (path, opts) => fetch(path, opts);
   let inflight = 0; // API calls in progress; an app update waits for these before reloading
   const apiFetch = (path, opts) => { inflight++; return Promise.resolve().then(() => rawFetch(path, opts)).finally(() => { inflight--; }); };
   function mockApi() {
@@ -389,14 +393,14 @@
   // Bot emblems (asset pack): matched by bot name; anything unmatched keeps the emoji avatar.
   const EMBLEMS = [['chief', /chief|staff/i], ['trip', /trip|travel|flight/i], ['money', /money|billing|financ|budget|expense|bank/i],
     ['code', /code|dev|github|build/i], ['mail', /mail|inbox|email/i], ['health', /health|fitness|meal|doctor/i]];
-  const emblemFor = (source) => { const m = EMBLEMS.find(([, re]) => re.test(source || '')); return m ? `/assets/emblems/emblem-${m[0]}.svg` : null; };
+  const emblemFor = (source) => { const m = EMBLEMS.find(([, re]) => re.test(source || '')); return m ? `${ASSETS}emblems/emblem-${m[0]}.svg` : null; };
   const avatarFor = (card) => {
     const src = !card.builtin && emblemFor(card.source);
     return src ? h('div', { class: 'avatar avatar-emblem' }, h('img', { src, alt: '', width: '40', height: '40', decoding: 'async', draggable: 'false' }))
       : h('div', { class: 'avatar' }, card.emoji || '🤖');
   };
   const icon = (name, cls = 'pk-icon') => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', cls); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
-    const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `/assets/icons.svg#i-${name}`); s.append(u); return s; };
+    const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `${ASSETS}icons.svg#i-${name}`); s.append(u); return s; };
   function buildCard(card) {
     if (card.divider) return buildDivider(card);
     const g = card.gestures;
@@ -542,7 +546,7 @@
     const list = state.session.length ? state.session.map((e) => ({ card: e.card, gesture: e.gesture, label: e.card.gestures[e.gesture].label, text: e.payload.text, pics: e.photos.length }))
       : (state.todayAnswers || []).map((a) => ({ card: { title: a.cardTitle, source: a.source, emoji: a.builtin ? '🌅' : '' }, gesture: a.gesture, label: a.label, text: a.text, pics: (a.attachments || []).length }));
     $('#clearedSub').textContent = list.length
-      ? `You cleared ${list.length} card${list.length > 1 ? 's' : ''}${state.session.length ? '' : ' today'}. ${config.demo ? 'This is a demo, so nothing was saved. Reload for a fresh deck.' : 'Your bots will pick up your answers.'}`
+      ? `You cleared ${list.length} card${list.length > 1 ? 's' : ''}${state.session.length ? '' : ' today'}. ${config.clearedNote || (config.demo ? 'This is a demo, so nothing was saved. Reload for a fresh deck.' : 'Your bots will pick up your answers.')}`
       : 'Nothing waiting on you right now. Enjoy your coffee ☕';
     const chips = $('#summaryChips'); chips.innerHTML = '';
     const snoozed = (x) => x.gesture === 'up' && (x.card.gestures ? x.card.gestures.up.snooze : x.label === 'Later');
@@ -1255,7 +1259,7 @@
     state.history.push(entry); state.session.push(entry);
     const pics = photos.length ? ` · ${photos.length} photo${photos.length > 1 ? 's' : ''}` : '';
     const label = gesture === 'tap3' ? (card.builtin ? 'Thanks! Suggestion saved' : 'Reply saved') : card.builtin && gesture === 'right' ? 'Love it · thanks!' : g.label;
-    toast(`${label}${card.builtin ? '' : ` · ${card.source}`}${pics}${gesture === 'up' ? ' · back tomorrow 6 AM' : ''}`, COLORS[gesture], 4000, { label: 'Undo', aria: `Undo answer to ${card.title}`, run: () => { if (state.history[state.history.length - 1] === entry) undo(); } });
+    toast(`${label}${card.builtin ? '' : ` · ${card.source}`}${pics}${gesture === 'up' && g.snooze !== false ? (config.snoozeNote != null ? config.snoozeNote : ' · back tomorrow 6 AM') : ''}`, COLORS[gesture], 4000, { label: 'Undo', aria: `Undo answer to ${card.title}`, run: () => { if (state.history[state.history.length - 1] === entry) undo(); } });
     buzz(HAPTIC[gesture] || HAPTIC.right); sfx.thunk(gesture); // distinct feel per answer
     // Optimistic: the card is already gone on screen; the network catches up. If this card's undo is still syncing,
     // wait for it so the server sees undo -> new answer in order.
@@ -1345,7 +1349,7 @@
   function burst() {
     const b = $('#fxBurst'); if (!b) return;
     if (reduced()) { b.hidden = true; return; }
-    b.hidden = false; b.src = '/assets/v2/confetti-burst.svg?' + Date.now();
+    b.hidden = false; b.src = ASSETS + 'v2/confetti-burst.svg?' + Date.now();
     clearTimeout(burst._t); burst._t = setTimeout(() => { b.hidden = true; }, 1400);
   }
   function confetti() {
@@ -1441,7 +1445,7 @@
   const isStandalone = () => displayMode() !== 'browser' || navigator.standalone === true;
   const install = { deferred: null, bipFired: false, installed: false };
   function diag(event, extra = {}) {
-    if (STATIC_DEMO) return; // no backend on the static demo
+    if (STATIC_DEMO || LOCAL_API) return; // no backend on the static demo or the friends app
     const body = { ua: navigator.userAgent, displayMode: displayMode(), bipFired: install.bipFired, swControlled: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
       standalone: isStandalone(), installed: install.installed, bipSupported: 'BeforeInstallPromptEvent' in window, secs: Math.round(performance.now() / 1000),
       ts: new Date().toISOString(), event, path: location.pathname, ...extra };
@@ -1585,8 +1589,9 @@
 
   const panels = {
     settings: $('#settingsWrap'), history: $('#historyWrap'), insights: $('#insightsWrap'), recap: $('#recapWrap'),
-    open() { return !this.settings.hidden || !this.history.hidden || !this.insights.hidden || !this.recap.hidden; },
-    show(name) { this[name].hidden = false; const x = this[name].querySelector('.panel-x'); if (x) x.focus({ preventScroll: true }); },
+    // friends app: owner-only panels are inert stand-ins (scripts/build-pages.js) and never count as open
+    open() { return ['settings', 'history', 'insights', 'recap'].some((k) => !this[k].hidden && !this[k].closest('#mdfOwnerStubs')); },
+    show(name) { if (this[name].closest('#mdfOwnerStubs')) return; this[name].hidden = false; const x = this[name].querySelector('.panel-x'); if (x) x.focus({ preventScroll: true }); },
     close(name) { this[name].hidden = true; },
     closeTop() { if (!this.recap.hidden) this.close('recap'); else if (!this.insights.hidden) this.close('insights'); else if (!this.history.hidden) this.close('history'); else this.close('settings'); },
   };
@@ -1761,7 +1766,7 @@
 
   // Notify me: subscribe this device to Web Push (server keeps subscriptions in data/push.json).
   const notifyToggle = $('#notifyToggle'), notifyHint = $('#notifyHint');
-  const pushSupported = () => !STATIC_DEMO && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const pushSupported = () => !STATIC_DEMO && !LOCAL_API && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   function b64uToBytes(s) { const p = '='.repeat((4 - (s.length % 4)) % 4); const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (ch) => ch.charCodeAt(0)); }
   async function currentSub() { try { const reg = await navigator.serviceWorker.getRegistration(); return reg ? await reg.pushManager.getSubscription() : null; } catch (_) { return null; } }
   async function refreshNotify() {
@@ -1825,7 +1830,7 @@
     const card = h('div', { class: 'tour-card', role: 'group', 'aria-label': 'Practice card' },
       h('div', { class: 'tour-badge' }, 'PRACTICE \u00b7 not saved'),
       h('div', { class: 'tour-icon', 'aria-hidden': 'true' }),
-      h('img', { class: 'tour-hand', src: '/assets/fx/ghost-hand.svg', alt: '', width: '120', height: '120', draggable: 'false' }),
+      h('img', { class: 'tour-hand', src: ASSETS + 'fx/ghost-hand.svg', alt: '', width: '120', height: '120', draggable: 'false' }),
       h('h3', { class: 'tour-title' }),
       h('p', { class: 'tour-say' }),
       h('p', { class: 'tour-note' }, 'This is a practice card. Nothing you do here is recorded or sent.'));
@@ -1883,7 +1888,7 @@
   if (tourRow) tourRow.addEventListener('click', () => { panels.close('settings'); startTour(); });
   window.__mdTour = { start: startTour, isOpen: () => tour.open }; // test hook (no data access)
 
-  flushOutbox().finally(() => loadDeck({ initial: true })).finally(() => { if (!state.locked && !tourDone() && new URLSearchParams(location.search).get('tour') !== '0') setTimeout(startTour, 500); });
+  flushOutbox().finally(() => loadDeck({ initial: true })).finally(() => { if (!state.locked && !LOCAL_API && !tourDone() && new URLSearchParams(location.search).get('tour') !== '0') setTimeout(startTour, 500); });
   if ('serviceWorker' in navigator) {
     // App updates: the new SW skips waiting and claims this page; reload once to pick up the new shell,
     // but never mid-swipe, with the reply sheet open, or while an answer/photo is still being sent.
@@ -1901,5 +1906,5 @@
       document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
     }).catch((e) => console.warn('SW registration failed', e)));
   }
-  window.MorningDeck = { state, swipe, openSheet, undo, flushOutbox, syncViewport, confetti, install, diag, loadHistory, loadInsights, panels, applyTheme, render, openFold }; // handy for debugging
+  window.MorningDeck = { state, swipe, openSheet, closeSheet, undo, flushOutbox, syncViewport, confetti, install, diag, loadHistory, loadInsights, panels, applyTheme, render, openFold, loadDeck, loadConfig, toast, config }; // used by the friends UI (friends/ui*.js); handy for debugging
 })();

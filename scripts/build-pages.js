@@ -16,7 +16,7 @@ const OUT = path.resolve(process.env.MD_PAGES_OUT || path.join(ROOT, 'docs')); /
 fs.mkdirSync(OUT, { recursive: true });
 for (const f of fs.readdirSync(OUT)) if (!f.endsWith('.md')) fs.rmSync(path.join(OUT, f), { recursive: true, force: true });
 const copy = (rel) => fs.cpSync(path.join(PUB, rel), path.join(OUT, rel), { recursive: true });
-['app.js', 'favicon.ico', 'fonts', 'icons'].forEach(copy);
+['app.js', 'favicon.ico', 'fonts', 'icons', 'assets'].forEach(copy);
 
 // demo deck: same samples as the server demo, sorted like /api/deck, feedback card last. "{date}" -> today (ET) in the browser.
 const now = new Date();
@@ -43,7 +43,7 @@ let html = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8')
   .replace('<script src="app.js" defer></script>', '<script>window.MD_STATIC_DEMO = true;</script>\n  <script src="app.js" defer></script>');
 if (!html.includes('MD_STATIC_DEMO')) throw new Error('could not inject MD_STATIC_DEMO');
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
-fs.writeFileSync(path.join(OUT, 'styles.css'), fs.readFileSync(path.join(PUB, 'styles.css'), 'utf8').replace(/url\("\/fonts\//g, 'url("fonts/'));
+fs.writeFileSync(path.join(OUT, 'styles.css'), fs.readFileSync(path.join(PUB, 'styles.css'), 'utf8').replace(/url\("\/fonts\//g, 'url("fonts/').replace(/url\((["']?)\/assets\//g, 'url($1assets/'));
 
 // manifest: everything relative to the manifest URL, so scope/start_url = the repo subpath
 const man = JSON.parse(fs.readFileSync(path.join(PUB, 'manifest.webmanifest'), 'utf8'));
@@ -87,8 +87,27 @@ if (process.env.MD_PAGES_OUT) { console.log('friends/ skipped (MD_PAGES_OUT buil
 const FSRC = path.join(ROOT, 'friends');
 const FOUT = path.join(OUT, 'friends');
 fs.cpSync(FSRC, FOUT, { recursive: true });
-['app.js', 'favicon.ico', 'fonts', 'icons'].forEach((rel) => fs.cpSync(path.join(PUB, rel), path.join(FOUT, rel), { recursive: true }));
-fs.writeFileSync(path.join(FOUT, 'styles.css'), fs.readFileSync(path.join(PUB, 'styles.css'), 'utf8').replace(/url\("\/fonts\//g, 'url("fonts/'));
+['app.js', 'favicon.ico', 'fonts', 'icons', 'assets'].forEach((rel) => fs.cpSync(path.join(PUB, rel), path.join(FOUT, rel), { recursive: true }));
+fs.rmSync(path.join(FOUT, 'assets', 'sfx'), { recursive: true, force: true }); // owner-app sound pack: not used by friends
+fs.writeFileSync(path.join(FOUT, 'styles.css'), fs.readFileSync(path.join(PUB, 'styles.css'), 'utf8').replace(/url\("\/fonts\//g, 'url("fonts/').replace(/url\((["']?)\/assets\//g, 'url($1assets/'));
+// public/app.js is shared with the owner app and wires up owner-only panels (history, insights, recap, sound...) by id at
+// startup. Give friends/index.html inert, hidden stand-ins for any id it lacks (same tag and attributes, no content), so
+// new owner-app features can't crash the friends app. Regenerated every build; friends/index.html itself stays clean.
+{
+  const pubHtml = fs.readFileSync(path.join(PUB, 'index.html'), 'utf8');
+  const fPath = path.join(FOUT, 'index.html'); let fHtml = fs.readFileSync(fPath, 'utf8');
+  const have = new Set([...fHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+  const VOID = new Set(['input', 'img', 'br', 'hr', 'meta', 'link', 'source']);
+  const stubs = [];
+  for (const m of pubHtml.matchAll(/<([a-z][a-z0-9]*)\b([^>]*?)\bid="([^"]+)"([^>]*)>/gi)) {
+    const [, tag, a, id, b] = m; if (have.has(id) || ['script', 'style', 'template'].includes(tag.toLowerCase())) continue; have.add(id);
+    const attrs = (a + b).replace(/\s(on\w+|src|href|data-close)="[^"]*"/gi, '').replace(/\s+/g, ' ').trim();
+    stubs.push(`<${tag} id="${id}"${attrs ? ' ' + attrs : ''}${VOID.has(tag.toLowerCase()) ? '>' : `></${tag}>`}`);
+  }
+  if (stubs.length) fHtml = fHtml.replace('</body>', `<div id="mdfOwnerStubs" hidden aria-hidden="true" inert>${stubs.join('')}</div>\n</body>`);
+  fs.writeFileSync(fPath, fHtml);
+  console.log(`docs/friends/: ${stubs.length} owner-app element stand-ins`);
+}
 const FSHELL = ['./', 'index.html', 'styles.css', 'friends.css', 'config.js', 'engine.js', 'services.js', 'parsers.js', 'connectors-free.js', 'connectors-oauth.js', 'connectors-inbox.js',
   'app.js', 'ui.js', 'ui-setup.js', 'manifest.webmanifest', 'fonts/jakarta.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-192.png', 'icons/maskable-512.png', 'icons/favicon-32.png', 'icons/apple-touch-icon.png'];
 for (const f of FSHELL.slice(1)) if (!fs.existsSync(path.join(FOUT, f))) throw new Error('friends shell file missing: ' + f);
