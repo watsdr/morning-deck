@@ -34,6 +34,8 @@ const deckShown = (page) => page.waitForSelector('.card[data-id]', { timeout: 80
     check('good paste loads the deck', await deckShown(page));
     // Let the SW install/claim and cache the shell, then make the cookie stale (simulates token rotation)
     await page.evaluate(() => navigator.serviceWorker.ready); await page.reload(); await deckShown(page); await page.waitForTimeout(800);
+    // Token rotation also invalidates the device key (it is bound to the old cookie), so drop it here as rotation would
+    await page.evaluate(() => new Promise((r) => { const o = indexedDB.open('md-auth', 1); o.onupgradeneeded = () => o.result.createObjectStore('kv'); o.onsuccess = () => { const t = o.result.transaction('kv', 'readwrite'); t.objectStore('kv').delete('devkey'); t.oncomplete = r; t.onerror = r; }; o.onerror = r; }));
     await ctx.clearCookies(); await ctx.addCookies([{ name: 'md_session', value: STALE, url: BASE }]);
     await page.reload(); await page.waitForTimeout(1500);
     check('stale cookie + SW-cached shell: full-screen overlay from /api 401', await lockShown(page) && !!await page.$('.md-lock.over'));

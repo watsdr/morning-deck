@@ -278,22 +278,25 @@
     } catch (_) { resolve(null); }
   });
   const getDevKey = () => authDb('readonly', (s) => s.get('devkey'));
+  // At most ONE renew per page load, capped at 4 s (IndexedDB + network). Whatever happens, a later 401 goes straight to
+  // the sign-in lock: no retry loop, no reload.
   let renewing = null;
+  const withTimeout = (pr, ms) => Promise.race([pr, new Promise((r) => setTimeout(() => r(false), ms))]);
   function renewSession() {
     if (STATIC_DEMO) return Promise.resolve(false);
-    return renewing || (renewing = (async () => {
+    return renewing || (renewing = withTimeout((async () => {
       const key = await getDevKey(); if (!key) return false;
+      const ac = typeof AbortController === 'function' ? new AbortController() : null; const t = setTimeout(() => ac && ac.abort(), 3500);
       try {
-        const r = await fetch('/signin/renew', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) });
+        const r = await fetch('/signin/renew', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }), signal: ac && ac.signal });
         if (r.status === 401) await authDb('readwrite', (s) => s.delete('devkey'));
         return r.ok;
-      } catch (_) { return false; }
-    })().finally(() => { setTimeout(() => { renewing = null; }, 5000); }));
+      } catch (_) { return false; } finally { clearTimeout(t); }
+    })(), 4000)); // result kept for this page load: concurrent 401s share it; each api() call retries at most once
   }
   let keyAsked = false;
   async function ensureDeviceKey() {
     if (STATIC_DEMO || keyAsked) return; keyAsked = true;
-    try { sessionStorage.removeItem('md_renew_tried'); } catch (_) {}
     if (await getDevKey()) return;
     try {
       const r = await fetch('/api/session/key', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
@@ -638,6 +641,7 @@
       lock.classList.add('over');
       document.body.append(lock);
       document.documentElement.style.overflow = 'hidden';
+      try { sessionStorage.setItem('md_renew_tried', '1'); } catch (_) {}
       doc.querySelectorAll('body script').forEach((sc) => { const n = document.createElement('script'); n.textContent = sc.textContent; document.body.append(n); });
       const ta = lock.querySelector('textarea'); if (ta) ta.focus({ preventScroll: true });
     });
