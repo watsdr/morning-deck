@@ -148,7 +148,7 @@
       body.append(h('section', { class: 'mdf-sec' }, h('h3', null, 'Privacy'),
         h('p', { class: 'mdf-privacybox' }, h('b', null, '🔒 Everything stays on this phone. '), 'Settings, tokens, cards, answers and photos are kept in this browser (localStorage and IndexedDB). Morning Deck has no server, no account, no analytics and no ads. Each service is contacted directly from this phone.'),
         h('ul', { class: 'mdf-plist' },
-          h('li', null, h('b', null, 'Exceptions you choose: '), 'News feeds that block browsers go through rss2json.com (it sees the feed address). The Universal inbox uses ntfy.sh (anyone with your random address could read it; messages are kept about 12 hours).'),
+          h('li', null, h('b', null, 'Exceptions you choose: '), 'The Universal inbox uses ntfy.sh (anyone with your random address could read it; messages are kept about 12 hours).'),
           h('li', null, h('b', null, 'Google / Microsoft: '), 'sign-in happens on their pages. Morning Deck asks for read-only access, and write access only if you turn on “Let swipes act”.'),
           h('li', null, h('b', null, 'Feedback: '), 'stored here. It’s only shared if you tap Share or Email.'))));
       body.append(h('section', { class: 'mdf-sec mdf-about' }, h('h3', null, 'About'),

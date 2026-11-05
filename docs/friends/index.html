@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#1d1442">
   <meta name="color-scheme" content="dark">
-  <meta name="description" content="Your day in one deck of swipe cards: weather, calendar, tasks, mail, news and your own automations. Free, private, runs on your phone.">
+  <meta name="description" content="Your day in one deck of swipe cards: weather, calendar, tasks, mail and your own automations. Free, private, runs on your phone.">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Morning Deck">
@@ -113,10 +113,12 @@
       <div class="grabber"></div>
       <div class="sheet-scroll" id="sheetScroll">
         <div class="sheet-bot" id="sheetBot"></div>
+        <div class="sheet-meta" id="sheetMeta"></div>
         <h3 id="sheetTitle"></h3>
         <p class="sheet-body" id="sheetBody"></p>
         <div class="sheet-details" id="sheetDetails"></div>
         <div class="sheet-quick" id="sheetQuick"></div>
+        <div class="sheet-voice" id="sheetVoice"></div>
       </div>
       <div class="sheet-compose" id="sheetCompose">
         <label class="sheet-label" for="replyText" id="replyLabel">Your note</label>
@@ -133,7 +135,7 @@
           <button type="button" class="ghost-btn" id="sheetCancel">Cancel</button>
           <button type="button" class="primary-btn" id="sheetSave" disabled>Save reply</button>
         </div>
-        <p class="sheet-note">Saved on this phone only. Nothing is sent from here.</p>
+        <p class="sheet-note" id="sheetNote">Saved on this phone only. Nothing is sent from here.</p>
       </div>
     </section>
   </div>

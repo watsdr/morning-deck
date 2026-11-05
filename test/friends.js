@@ -1,7 +1,7 @@
 // Morning Deck for Friends: end-to-end check at 412x915 (Pixel-like, touch).
 // Usage: node test/friends.js <base-url-of-friends-app> [screenshot-dir]
 //   e.g. node test/friends.js http://127.0.0.1:8796/morning-deck/friends/ screenshots-friends
-// Real network: Open-Meteo (weather), RSS (a direct-CORS feed + the rss2json relay), a real ICS link (expected CORS block).
+// Real network: Open-Meteo (weather), a real ICS link (expected CORS block).
 // Mocked: Todoist, GitHub, Google (GIS + APIs), Microsoft (MSAL + Graph), ntfy (see test/friends-mocks.js).
 const fs = require('fs');
 const os = require('os');
@@ -18,7 +18,7 @@ const ok = (n, c, info) => { checks[n] = { ok: !!c, ...(info !== undefined ? { i
 const DEVICE = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, timezoneId: 'America/New_York', locale: 'en-US',
   userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' };
 // Expected console noise: the deliberate CORS-blocked ICS fetch and the GitHub notifications 403.
-const EXPECTED = [/feeds\.bbci\.co\.uk.*blocked by CORS policy/i, /calendar\.google\.com.*(CORS|Access-Control)/i, /Failed to load resource.*(403|404)/i, /blocked by CORS policy.*calendar\.google\.com/i, /net::ERR_FAILED/i];
+const EXPECTED = [/calendar\.google\.com.*(CORS|Access-Control)/i, /Failed to load resource.*(403|404)/i, /blocked by CORS policy.*calendar\.google\.com/i, /net::ERR_FAILED/i];
 
 function pageKit(page, ctx) {
   const errors = [];
@@ -80,7 +80,7 @@ async function save(page, id) { await page.click(`${panel(id)} [data-act="save"]
   await page.waitForSelector('.card[data-depth="0"][data-id]'); await sleep(900);
   let d = await kit.deck();
   const ribbons = await page.$$eval('.card .ribbon', (n) => n.length);
-  ok('demoDeck', d.length === 10 && d.slice(0, 9).every((c) => c.sample) && d[9].id.startsWith('morningdeck-feedback-') && ribbons >= 1, { n: d.length, ribbons, services: d.map((c) => c.service) });
+  ok('demoDeck', d.length === 9 && d.slice(0, 8).every((c) => c.sample) && d[8].id.startsWith('morningdeck-feedback-') && ribbons >= 1 && !d.some((c) => c.service === 'news'), { n: d.length, ribbons, services: d.map((c) => c.service) });
   const banner = await page.evaluate(() => !document.getElementById('demoBanner').hidden && document.getElementById('demoBanner').innerText.replace(/\s+/g, ' '));
   ok('demoBannerMakeItMine', /Sample/i.test(banner) && /Make it mine/.test(banner), banner);
   await sleep(3600); // install pill fallback appears after 4s
@@ -120,10 +120,13 @@ async function save(page, id) { await page.click(`${panel(id)} [data-act="save"]
   await page.click('#makeMineBtn'); await page.waitForSelector('.mdf-wizard.shown'); await sleep(400);
   await page.fill('#wizName', 'Sam');
   await kit.shot('03-wizard-name.png');
-  await page.click('[data-act="wiz-next"]'); await page.fill('#wizTime', '07:30');
+  await page.click('[data-act="wiz-next"]'); await page.fill('#wizTime', '05:00');  // before typical morning runs so deckDay is today
   await page.click('[data-act="wiz-next"]'); await page.check('input[name="gpreset"][value="donenot"]'); await sleep(200);
   await page.click('[data-act="wiz-next"]'); await page.waitForSelector('.mdf-wizard .mdf-tile[data-svc="weather"]'); await sleep(400);
   await kit.shot('04-service-picker.png');
+
+  const tileIds = await page.$$eval('.mdf-wizard .mdf-tile[data-svc]', (ns) => ns.map((n) => n.dataset.svc));
+  ok('wizardHasNoNews', !tileIds.includes('news') && tileIds.includes('weather'), tileIds);
 
   // 5a. Weather: real Open-Meteo geocoding + forecast
   await openTile(page, 'weather');
@@ -136,16 +139,6 @@ async function save(page, id) { await page.click(`${panel(id)} [data-act="save"]
   await kit.shot('05-weather-real-preview.png');
   await save(page, 'weather');
 
-  // 5b. News: a direct-CORS feed (NYT) + a relay feed (BBC via rss2json)
-  await openTile(page, 'news');
-  await page.check(`${panel('news')} input[data-feed="bbc"]`);
-  st = await testAndWait(page, 'news', /Works ✓|feed|Couldn|relay/i, 30000);
-  pv = await previews(page, 'news');
-  ok('newsReal', /Works ✓/.test(st.text) && pv.length >= 1, { st: st.text, pv: pv.map((x) => x.src + ': ' + x.title) });
-  const viaRelay = await page.evaluate(() => window.MDF.fetchFeed('https://feeds.bbci.co.uk/news/rss.xml', true).then((r) => ({ via: r.via, n: r.items.length, t: r.items[0] && r.items[0].title })).catch((e) => ({ err: e.message })));
-  const direct = await page.evaluate(() => window.MDF.fetchFeed('https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml', false).then((r) => ({ via: r.via, n: r.items.length })).catch((e) => ({ err: e.message })));
-  ok('rssDirectAndRelay', direct.via === 'direct' && direct.n > 0 && viaRelay.via === 'relay' && viaRelay.n > 0, { direct, viaRelay });
-  await save(page, 'news');
 
   // 5c. Todoist (mocked) + "Let swipes act"
   await openTile(page, 'todoist');
@@ -216,7 +209,7 @@ async function save(page, id) { await page.click(`${panel(id)} [data-act="save"]
   const greet = await page.textContent('#greeting');
   ok('realDeckSorted+feedbackLast', sorted && d[d.length - 1].id.startsWith('morningdeck-feedback-') && !d.some((c) => c.sample) && /, Sam/.test(greet), { greet, deck: d.map((c) => `${c.priority}:${c.service}:${c.title.slice(0, 40)}`) });
   const services = new Set(d.map((c) => c.service));
-  ok('deckHasAllConnected', ['weather', 'news', 'todoist', 'github', 'inbox', 'ics', 'manual'].every((s) => services.has(s)), [...services]);
+  ok('deckHasAllConnected', ['weather', 'todoist', 'github', 'inbox', 'ics', 'manual'].every((s) => services.has(s)), [...services]);
   const manualCard = d.find((c) => c.service === 'manual');
   const manualLabels = await page.evaluate((id) => { const c = window.MorningDeck.state.deck.find((x) => x.id === id); return [c.gestures.right.label, c.gestures.left.label]; }, manualCard.id);
   ok('gestureMeaningsApplied', manualLabels.join('/') === 'Done/Not now', manualLabels);
@@ -282,7 +275,7 @@ async function save(page, id) { await page.click(`${panel(id)} [data-act="save"]
   // 12. settings: screenshot, export (with/without secrets), reset, import
   await page.click('#settingsBtn'); await page.waitForSelector('.mdf-settings.shown'); await sleep(400);
   const svcRows = await page.$$eval('.mdf-svclist li[data-svc]', (ns) => ns.map((n) => n.dataset.svc));
-  ok('settingsListsServices', svcRows.length === 7, svcRows);
+  ok('settingsListsServices', svcRows.length === 6, svcRows);
   await kit.shot('08-settings.png');
   const [dl1] = await Promise.all([page.waitForEvent('download'), page.click('[data-act="export"]')]);
   const exp1 = JSON.parse(fs.readFileSync(await dl1.path(), 'utf8'));
@@ -300,7 +293,7 @@ async function save(page, id) { await page.click(`${panel(id)} [data-act="save"]
   await page.click('#settingsBtn'); await page.waitForSelector('.mdf-settings.shown');
   await page.setInputFiles('#importFile', expPath); await sleep(2500);
   const afterImport = await page.evaluate(() => ({ setup: window.MDF.settings().setupDone, n: Object.keys(window.MDF.settings().services).length, name: window.MDF.settings().name }));
-  ok('importRestores', afterImport.setup && afterImport.n === 7 && afterImport.name === 'Sam', afterImport);
+  ok('importRestores', afterImport.setup && afterImport.n === 6 && afterImport.name === 'Sam', afterImport);
   ok('noUnexpectedConsoleErrorsA', kit.unexpected().length === 0, kit.unexpected());
   await ctx.close();
 

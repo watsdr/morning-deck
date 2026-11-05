@@ -7,16 +7,119 @@
   const TZ = 'America/New_York';
   const DIRS = ['right', 'left', 'up', 'down'];
   const COLORS = { right: '#19c37d', left: '#ff4f6d', up: '#ffaa1f', down: '#8b7cf6', tap3: '#38b6ff', undo: '#b08b2e' };
+  const INK = { right: '#0e8a57', left: '#d62f50', up: '#b36b00', down: '#6a5ae0' }; // on-white variants (spec v2)
   const ICONS = {
     right: '<path d="M5 12h14M13 6l6 6-6 6"/>', left: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
     up: '<path d="M12 19V5M6 11l6-6 6 6"/>', down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   };
   const TYPE_LABEL = { question: 'Question', choice: 'Choice', info: 'FYI' };
-  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Feel prefs (Settings): haptics default on, sound default off, "Reduce effects" default off (OS reduced-motion also counts).
+  const PREF = { haptics: 'md_haptics', sound: 'md_sound', reduceFx: 'md_reduce_fx', ambient: 'md_ambient' };
+  const pref = (k, dflt) => { try { const v = localStorage.getItem(PREF[k]); return v === null ? dflt : v === '1'; } catch (_) { return dflt; } };
+  const prefs = { haptics: pref('haptics', true), sound: pref('sound', false), reduceFx: pref('reduceFx', false), ambient: pref('ambient', false) }; // ambient bed: separate toggle, off by default, needs Sound on too
+  const reduced = () => prefs.reduceFx || matchMedia('(prefers-reduced-motion: reduce)').matches;
   const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
-  const buzz = (p) => { if (reduced()) return; try { navigator.vibrate && navigator.vibrate(p); } catch (_) {} };
+  // Haptics: behind the Haptics toggle, guarded (iOS Safari has no vibrate); single pulses capped at 40 ms.
+  // Patterns follow Sound Smith haptics-mix-v1 (cleaned): no pulse < 10 ms, no gap < 50 ms (Android can't render/discern less).
+  const cleanVib = (p) => (Array.isArray(p) ? p : [p]).map((v, i) => (i % 2 ? Math.max(50, v) : clamp(v, 10, 40)));
+  const buzz = (p) => { if (!prefs.haptics || typeof navigator.vibrate !== 'function') return; try { navigator.vibrate(cleanVib(p)); } catch (_) {} };
+  const HAPTIC = { arm: 10, right: [12, 50, 18], left: [18], up: [10, 50, 10], down: [10], tap3: [12, 50, 18], cleared: [30, 50, 30, 50, 40] };
+  // Sound: one shared WebAudio context, created/unlocked on the first tap after Sound is turned on. Everything is
+  // synthesized here (no audio files): swish = filtered noise ~120 ms, thunk = short pitched-down sine, chime = 3 rising notes.
+  const sfx = (() => {
+    let ctx = null, master = null, noise = null;
+    const VOL = 0.18;
+    function ensure() {
+      if (!prefs.sound) return null;
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+      try {
+        if (!ctx) { ctx = new AC(); master = ctx.createGain(); master.gain.value = VOL; master.connect(ctx.destination); }
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      } catch (_) { return null; }
+      return ctx;
+    }
+    function noiseBuf() {
+      if (noise) return noise;
+      const n = Math.floor(ctx.sampleRate * 0.2); noise = ctx.createBuffer(1, n, ctx.sampleRate);
+      const d = noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      return noise;
+    }
+    function env(g, t, peak, a, dur) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); }
+    function tone(freq, t, dur, peak, type = 'sine', to) {
+      const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(freq, t);
+      if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+      env(g, t, peak, 0.006, dur); o.connect(g).connect(master); o.start(t); o.stop(t + dur + 0.02);
+    }
+    const SW = { right: [1800, 4200], left: [2600, 900], up: [1400, 5200], down: [2200, 700], tap3: [1600, 3200] };
+    // Sound Smith pack (morning-deck-v1): 15 Ogg Opus cues, fetched + decoded once after Sound is on and the first tap
+    // unlocks audio. Until a cue is decoded (or if the browser can't decode Opus) the synth sounds below play instead.
+    const CUES = ['arm_tick', 'swish_right', 'swish_left', 'swish_up', 'swish_down', 'confirm_soft', 'dismiss_soft', 'sheet_open',
+      'card_reveal', 'deck_complete', 'error_soft', 'app_open', 'remove_tick', 'tour_nudge', 'tour_ok',
+      // morning-deck-v2 add-on cues (pack-only, no synth fallback); the ambient bed is fetched only when its toggle is on
+      'priority_urgent', 'undo', 'streak', 'new_questions',
+      // morning-deck-v3-variations add-on: 3 extra takes per cue below (v1 file = take 0); random, never the same take twice running
+      ...['swish_right', 'swish_left', 'swish_up', 'swish_down', 'arm_tick', 'card_reveal'].flatMap((n) => [1, 2, 3].map((i) => `${n}_0${i}`))];
+    const VARIANTS = 3, lastTake = {};
+    // md:pickTake (pure; test/sound-variations.js evaluates this line) - random index in [0,n) that differs from `last`
+    const pickTake = (n, last, rnd = Math.random) => { if (n < 2) return 0; let i = Math.floor(rnd() * (n - 1)); if (last != null && i >= last) i++; return i; };
+    const bufs = {}, ready = {}; let loading = false;
+    function fetchCue(n) {
+      return (ready[n] = ready[n] || fetch(`/assets/sfx/${n}.ogg`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
+        .then((a) => new Promise((ok, no) => ctx.decodeAudioData(a, ok, no))).then((b) => { bufs[n] = b; return b; }));
+    }
+    function load() {
+      if (loading || !ctx) return; loading = true;
+      for (const n of CUES) fetchCue(n).catch(() => {});
+    }
+    let bed = null; // { src, g } while the ambient bed plays
+    function stopBed() { if (!bed) return; try { bed.src.stop(); } catch (_) {} bed = null; }
+    function cue(name) { // true if the pack cue played; false -> caller falls back to synth
+      if (!ensure()) return true; // sound off: nothing should play at all
+      let b = bufs[name]; if (!b) return false;
+      if (bufs[`${name}_01`]) { // variation pool: only takes that have decoded; v1 file stays the fallback
+        const takes = [name, ...[1, 2, 3].slice(0, VARIANTS).map((i) => `${name}_0${i}`)].filter((n) => bufs[n]);
+        const i = pickTake(takes.length, lastTake[name] != null && lastTake[name] < takes.length ? lastTake[name] : null); lastTake[name] = i; b = bufs[takes[i]];
+      }
+      try { const src = ctx.createBufferSource(); src.buffer = b; const g = ctx.createGain(); g.gain.value = 1 / VOL * 0.5; src.connect(g).connect(master); src.start(); return true; } catch (_) { return false; }
+    }
+    const THUNK = { right: 'confirm_soft', tap3: 'confirm_soft', left: 'dismiss_soft', up: 'remove_tick', down: 'remove_tick' };
+    return {
+      unlock() { if (ensure()) load(); },
+      cue(name) { cue(name); }, // pack-only cues (no synth equivalent)
+      cueWhenReady(name) { if (ensure()) fetchCue(name).then(() => cue(name)).catch(() => {}); }, // e.g. app_open on the very first tap
+      startBed() { // ambient loop at its mastered level (same gain as the other pack cues); never stacks
+        if (bed || !prefs.ambient || document.hidden || !ensure()) return;
+        fetchCue('amb_morning_bed').then((b) => {
+          if (bed || !prefs.ambient || !prefs.sound || document.hidden) return;
+          const src = ctx.createBufferSource(); src.buffer = b; src.loop = true; const g = ctx.createGain(); g.gain.value = 1 / VOL * 0.5;
+          src.connect(g).connect(master); src.start(); bed = { src, g };
+        }).catch(() => {});
+      },
+      stopBed,
+      swish(dir) {
+        if (cue(`swish_${dir === 'tap3' ? 'up' : dir}`)) return; const t = ctx.currentTime, [f0, f1] = SW[dir] || SW.right;
+        const src = ctx.createBufferSource(); src.buffer = noiseBuf();
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2; bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + 0.12);
+        const g = ctx.createGain(); env(g, t, 0.5, 0.02, 0.12); src.connect(bp).connect(g).connect(master); src.start(t); src.stop(t + 0.14);
+      },
+      thunk(dir) {
+        if (cue(THUNK[dir] || 'confirm_soft')) return; const t = ctx.currentTime + 0.02;
+        const f = { right: 330, left: 196, up: 262, down: 220, tap3: 294 }[dir] || 262;
+        tone(f, t, 0.09, 0.6, 'sine', f * 0.6); tone(f * 2, t, 0.04, 0.12, 'triangle');
+      },
+      chime() { if (cue('deck_complete')) return; const t = ctx.currentTime + 0.02; [523.25, 659.25, 783.99].forEach((f, i) => tone(f, t + i * 0.11, 0.32, 0.35, 'sine')); },
+    };
+  })();
+  let firstTap = true;
+  window.addEventListener('pointerdown', () => {
+    if (!prefs.sound) return;
+    sfx.unlock();
+    if (firstTap) { firstTap = false; sfx.cueWhenReady('app_open'); } // only the first tap after open, only with Sound on
+    if (prefs.ambient && state.loaded) sfx.startBed(); // bed waits for a tap once the deck has rendered
+  }, { passive: true, capture: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) sfx.stopBed(); });
 
   const MAX_PHOTOS = 6, MAX_EDGE = 1600, PHOTO_QUALITY = 0.85, MAX_UPLOAD = 8 * 1024 * 1024;
   const dragReset = {}; // swipe-down-to-dismiss resets per sheet (filled in by sheetDrag below)
@@ -84,13 +187,13 @@
   async function loadConfig() {
     try {
       const c = await api('/api/config');
-      Object.assign(config, { demo: !!c.demo, uploads: c.uploads !== false, greetingName: c.greetingName || '' });
+      Object.assign(config, { demo: !!c.demo, uploads: c.uploads !== false, greetingName: c.greetingName || '', clearedNote: c.clearedNote || '', snoozeNote: c.snoozeNote });
       try { localStorage.setItem(NAME_KEY, config.greetingName); } catch (_) {}
     } catch (_) { /* older server or offline: keep cached values */ }
     greeting();
-    $('#demoBanner').hidden = !config.demo;
+    const demoBanner = $('#demoBanner'); if (demoBanner) demoBanner.hidden = !config.demo;
     document.documentElement.classList.toggle('demo', config.demo);
-    el.photoBtn.closest('.photo-row').hidden = !config.uploads;
+    const photoRow = el.photoBtn && el.photoBtn.closest('.photo-row'); if (photoRow) photoRow.hidden = !config.uploads;
   }
   let toastTimer;
   function toast(msg, color = '#fff', ms = 1900, action) {
@@ -112,7 +215,9 @@
   // One code path: the app always talks to /api/*. Normally that's the server; in the static demo (GitHub Pages,
   // window.MD_STATIC_DEMO, or ?demo=static) an in-browser mock answers instead. Nothing else changes.
   const STATIC_DEMO = window.MD_STATIC_DEMO === true || /\.github\.io$/i.test(location.hostname) || new URLSearchParams(location.search).get('demo') === 'static';
-  const rawFetch = STATIC_DEMO ? mockApi() : (path, opts) => fetch(path, opts);
+  // window.MD_API_FETCH: a page can plug in its own /api/* implementation (the friends app answers from this browser's storage).
+  const LOCAL_API = typeof window.MD_API_FETCH === 'function';
+  const rawFetch = LOCAL_API ? window.MD_API_FETCH : STATIC_DEMO ? mockApi() : (path, opts) => fetch(path, opts);
   let inflight = 0; // API calls in progress; an app update waits for these before reloading
   const apiFetch = (path, opts) => { inflight++; return Promise.resolve().then(() => rawFetch(path, opts)).finally(() => { inflight--; }); };
   function mockApi() {
@@ -163,9 +268,49 @@
     };
   }
 
+  // ---------- stay signed in (installed app) ----------
+  // A signed-in phone keeps a device key in IndexedDB ('md-auth'/'kv'/'devkey'; cache updates never clear it). If the
+  // cookie is gone (app relaunch, cleared cookies), the key buys a fresh cookie for what's left of the 180-day session.
+  const authDb = (mode, fn) => new Promise((resolve) => {
+    try {
+      const o = indexedDB.open('md-auth', 1);
+      o.onupgradeneeded = () => o.result.createObjectStore('kv');
+      o.onsuccess = () => { try { const t = o.result.transaction('kv', mode); const r = fn(t.objectStore('kv')); t.oncomplete = () => resolve(r && r.result); t.onerror = () => resolve(null); } catch (_) { resolve(null); } };
+      o.onerror = () => resolve(null);
+    } catch (_) { resolve(null); }
+  });
+  const getDevKey = () => authDb('readonly', (s) => s.get('devkey'));
+  // At most ONE renew per page load, capped at 4 s (IndexedDB + network). Whatever happens, a later 401 goes straight to
+  // the sign-in lock: no retry loop, no reload.
+  let renewing = null;
+  const withTimeout = (pr, ms) => Promise.race([pr, new Promise((r) => setTimeout(() => r(false), ms))]);
+  function renewSession() {
+    if (STATIC_DEMO || LOCAL_API) return Promise.resolve(false);
+    return renewing || (renewing = withTimeout((async () => {
+      const key = await getDevKey(); if (!key) return false;
+      const ac = typeof AbortController === 'function' ? new AbortController() : null; const t = setTimeout(() => ac && ac.abort(), 3500);
+      try {
+        const r = await fetch('/signin/renew', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }), signal: ac && ac.signal });
+        if (r.status === 401) await authDb('readwrite', (s) => s.delete('devkey'));
+        return r.ok;
+      } catch (_) { return false; } finally { clearTimeout(t); }
+    })(), 4000)); // result kept for this page load: concurrent 401s share it; each api() call retries at most once
+  }
+  let keyAsked = false;
+  async function ensureDeviceKey() {
+    if (STATIC_DEMO || LOCAL_API || keyAsked) return; keyAsked = true;
+    if (await getDevKey()) return;
+    try {
+      const r = await fetch('/api/session/key', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      if (r.ok) { const j = await r.json(); if (j.key) await authDb('readwrite', (s) => s.put(j.key, 'devkey')); }
+    } catch (_) {}
+  }
+
   // ---------- API + offline outbox ----------
   async function api(path, opts = {}) {
-    const res = await apiFetch(path, { credentials: 'same-origin', ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+    let res = await apiFetch(path, { credentials: 'same-origin', ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+    if (res.status === 401 && await renewSession()) res = await apiFetch(path, { credentials: 'same-origin', ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) } });
+    if (res.status === 200 && !keyAsked) ensureDeviceKey();
     if (res.status === 401) { showLocked(); const e = new Error('unauthorized'); e.status = 401; throw e; }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { const e = new Error(data.error || res.statusText); e.status = res.status; e.data = data; throw e; }
@@ -175,8 +320,9 @@
   const transient = (e) => !e.status || e.status >= 500 || e.status === 408 || e.status === 429;
   // Upload one processed photo. X-Client-Upload-Id makes retries idempotent (same photo -> same upload id).
   async function uploadPhoto(p) {
-    const res = await apiFetch('/api/uploads', { method: 'POST', credentials: 'same-origin', body: p.blob,
+    const go = () => apiFetch('/api/uploads', { method: 'POST', credentials: 'same-origin', body: p.blob,
       headers: { 'Content-Type': p.mime || 'application/octet-stream', 'X-Client-Upload-Id': p.clientUploadId, ...(p.width ? { 'X-Image-Width': String(p.width), 'X-Image-Height': String(p.height) } : {}) } });
+    let res = await go(); if (res.status === 401 && await renewSession()) res = await go();
     if (res.status === 401) { showLocked(); const e = new Error('unauthorized'); e.status = 401; throw e; }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { const e = new Error(data.error || res.statusText); e.status = res.status; throw e; }
@@ -236,7 +382,10 @@
     try {
       const data = await api('/api/deck');
       const queued = new Set([...outbox(), ...(await idb.all()).map((it) => it.payload)].map((p) => p.cardId));
+      const had = new Set(state.deck.map((c) => c.id)), wasLoaded = state.loaded;
       state.deck = foldDeck(data.cards.filter((c) => !queued.has(c.id)));
+      // New questions arrived: a later refetch (e.g. back to the app with an empty deck) brought bot cards we didn't have.
+      if (!initial && wasLoaded && data.cards.some((c) => !c.builtin && !had.has(c.id) && !queued.has(c.id))) sfx.cue('new_questions');
       state.loaded = true;
       if (!state.session.length && !state.deck.length) loadTodaySummary();
       render({ deal: initial });
@@ -292,16 +441,27 @@
   }
 
   // ---------- card DOM ----------
+  // Bot emblems (asset pack): matched by bot name; anything unmatched keeps the emoji avatar.
+  const EMBLEMS = [['chief', /chief|staff/i], ['trip', /trip|travel|flight/i], ['money', /money|billing|financ|budget|expense|bank/i],
+    ['code', /code|dev|github|build/i], ['mail', /mail|inbox|email/i], ['health', /health|fitness|meal|doctor/i]];
+  const emblemFor = (source) => { const m = EMBLEMS.find(([, re]) => re.test(source || '')); return m ? `/assets/emblems/emblem-${m[0]}.svg` : null; };
+  const avatarFor = (card) => {
+    const src = !card.builtin && emblemFor(card.source);
+    return src ? h('div', { class: 'avatar avatar-emblem' }, h('img', { src, alt: '', width: '40', height: '40', decoding: 'async', draggable: 'false' }))
+      : h('div', { class: 'avatar' }, card.emoji || '🤖');
+  };
+  const icon = (name, cls = 'pk-icon') => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', cls); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+    const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', `/assets/icons.svg#i-${name}`); s.append(u); return s; };
   function buildCard(card) {
     if (card.divider) return buildDivider(card);
     const g = card.gestures;
     const accent = card.color || '#7c6cf2';
     const due = dueInfo(card);
     const node = h('article', { class: 'card' + (due && due.cls === 'due-over' ? ' card-overdue' : due && due.cls === 'due-today' ? ' card-due-today' : ''), 'data-due': due ? due.cls : null, 'data-id': card.id, 'data-type': card.type, 'data-builtin': card.builtin ? '1' : null, style: `--accent:${accent}`, 'aria-label': `${card.source}: ${card.title}` });
-    node.append(h('div', { class: 'card-wash' }), h('div', { class: 'card-ring' }));
+    node.append(h('div', { class: 'card-lit', 'aria-hidden': 'true' }), h('div', { class: 'card-wash' }), h('div', { class: 'card-edge', 'aria-hidden': 'true' }), h('div', { class: 'card-ring' }));
     if (card.sample) node.append(h('div', { class: 'ribbon', title: 'Example data, not a real request' }, 'SAMPLE'));
     node.append(h('header', { class: 'card-head' },
-      h('div', { class: 'avatar' }, card.emoji || '🤖'),
+      avatarFor(card),
       h('div', { class: 'who' }, h('div', { class: 'bot' }, card.source), h('div', { class: 'meta' }, card.builtin ? 'Your daily check-in · last card' : fmtTime(card.createdAt) + (card.sample ? ' · sample' : '')))));
     node.append(card.builtin
       ? h('div', { class: 'chips' }, h('span', { class: 'chip' }, 'Feedback'), h('span', { class: 'chip chip-soft' }, '1 minute'))
@@ -312,13 +472,13 @@
         ...((a) => (a ? [h('span', { class: `chip ${a.cls}` }, a.text)] : []))(ageChip(card)),
         card.stale ? h('span', { class: 'chip chip-relevant', title: 'Pending 7+ days' }, 'Still relevant?') : null));
     { const du = dueInfo(card); if (du) node.append(h('div', { class: `due-line ${du.cls}` }, h('span', { class: 'due-ico', 'aria-hidden': 'true' }, '⏰'), du.text)); }
-    node.append(h('h2', {}, card.title));
+    node.append(h('h2', { class: card.title.length > 110 ? 'title-xl' : card.title.length > 64 ? 'title-long' : null }, card.title));
     if (card.body) node.append(h('p', { class: 'body' }, card.body));
     if (card.type === 'choice') {
       const ul = h('ul', { class: 'options' });
       for (const d of ['right', 'left', 'down', 'up']) {
         if (!g[d] || g[d].disabled) continue;
-        const a = h('span', { class: 'arrow', style: `background:${COLORS[d]}` }); a.append(svgIcon(ICONS[d])); a.firstChild.style.cssText = 'width:15px;height:15px;fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round';
+        const a = h('span', { class: 'arrow', style: `background:${INK[d] || COLORS[d]}` }); a.append(svgIcon(ICONS[d])); a.firstChild.style.cssText = 'width:15px;height:15px;fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round';
         ul.append(h('li', {}, a, g[d].label));
       }
       node.append(ul);
@@ -337,7 +497,7 @@
       const hint = h('div', { class: `hint hint-${d}` }); hint.append(svgIcon(ICONS[d]), h('span', {}, g[d].label));
       node.append(hint);
       const label = g[d].label;
-      node.append(h('div', { class: `stamp stamp-${d}`, style: `--fs:${label.length > 11 ? 22 : label.length > 8 ? 26 : label.length > 5 ? 32 : 42}px` }, label));
+      node.append(h('div', { class: `stamp stamp-${d}`, style: `--fs:${label.length > 11 ? 22 : label.length > 8 ? 26 : label.length > 5 ? 32 : 42}px` }, h('span', { class: 'stamp-ico', 'aria-hidden': 'true' }), label));
     }
     node.append(h('div', { class: 'stamp stamp-tap3', style: '--fs:34px' }, card.builtin ? 'Thanks!' : 'Replied'));
     const P = { passive: true }; // nothing here calls preventDefault: touch-action:none on .card already owns the gesture
@@ -364,6 +524,13 @@
     const run = () => { idleRender = 0; if (drag || state.busy) return scheduleIdleRender(); render(); };
     idleRender = window.requestIdleCallback ? requestIdleCallback(run, { timeout: 700 }) : setTimeout(run, 250);
   }
+  // Urgent cue: once when a high-priority or overdue card becomes the top card (cards carry priority high|normal|low and dueAt).
+  let lastTopId = null;
+  function noteTop(card) {
+    const id = card && !card.divider ? card.id : null;
+    if (id === lastTopId) return; lastTopId = id;
+    if (id && (card.priority === 'high' || (dueInfo(card) || {}).cls === 'due-over')) setTimeout(() => { if (lastTopId === id) sfx.cue('priority_urgent'); }, 220);
+  }
   function render({ deal = false, lazy = false } = {}) {
     if (state.locked) return;
     const visible = state.deck.slice(0, 4);
@@ -387,6 +554,7 @@
       if (fresh && deal && !reduced()) setTimeout(apply, 90 * (visible.length - i)); else apply();
     });
     existing.forEach((n) => n.remove());
+    noteTop(state.deck[0]);
     const top = el.stack.querySelector('.card[data-depth="0"]:not(.flying)') || el.stack.querySelector(`.card[data-id="${CSS.escape(visible[0]?.id || '')}"]`);
     // labels on fallback buttons
     const g = state.deck[0]?.gestures;
@@ -429,7 +597,7 @@
     const list = state.session.length ? state.session.map((e) => ({ card: e.card, gesture: e.gesture, label: e.card.gestures[e.gesture].label, text: e.payload.text, pics: e.photos.length }))
       : (state.todayAnswers || []).map((a) => ({ card: { title: a.cardTitle, source: a.source, emoji: a.builtin ? '🌅' : '' }, gesture: a.gesture, label: a.label, text: a.text, pics: (a.attachments || []).length }));
     $('#clearedSub').textContent = list.length
-      ? `You cleared ${list.length} card${list.length > 1 ? 's' : ''}${state.session.length ? '' : ' today'}. ${config.demo ? 'This is a demo, so nothing was saved. Reload for a fresh deck.' : 'Your bots will pick up your answers.'}`
+      ? `You cleared ${list.length} card${list.length > 1 ? 's' : ''}${state.session.length ? '' : ' today'}. ${config.clearedNote || (config.demo ? 'This is a demo, so nothing was saved. Reload for a fresh deck.' : 'Your bots will pick up your answers.')}`
       : 'Nothing waiting on you right now. Enjoy your coffee ☕';
     const chips = $('#summaryChips'); chips.innerHTML = '';
     const snoozed = (x) => x.gesture === 'up' && (x.card.gestures ? x.card.gestures.up.snooze : x.label === 'Later');
@@ -444,7 +612,21 @@
       h('span', { class: 'e' }, x.card.emoji || '•'),
       h('div', { class: 't' }, h('div', {}, x.card.title), h('small', {}, [x.card.source, x.pics ? `📷 ${x.pics}` : '', x.text ? `“${x.text}”` : ''].filter(Boolean).join(' · '))),
       h('span', { class: 'a', style: `--c:${COLORS[x.gesture]}` }, x.gesture === 'tap3' ? 'Replied' : x.label))));
-    if (celebrate) confetti();
+    if (celebrate) { confetti(); burst(); buzz(HAPTIC.cleared); sfx.chime(); }
+    showStreak();
+  }
+  // Streak flame on the cleared screen: read-only GET of the insights summary; hidden unless the streak is 1+ days.
+  function showStreak() {
+    const box = $('#clearedStreak'); if (!box) return;
+    const paint = (d) => {
+      const n = d && d.summary && d.summary.clearedStreak; box.hidden = !(n > 0); if (n > 0) $('#clearedStreakN').textContent = `${n}-day streak`;
+      // Streak cue only when the pill goes up (remembered per phone), after the clear chime.
+      let last = 0; try { last = +localStorage.getItem('md_last_streak') || 0; } catch (_) {}
+      if (n > 0 && n !== last) { try { localStorage.setItem('md_last_streak', String(n)); } catch (_) {} if (n > last) setTimeout(() => sfx.cue('streak'), 900); }
+    };
+    if (config.demo) { box.hidden = true; return; }
+    paint(state.insights);
+    api('/api/insights').then((d) => { state.insights = d; if (!el.cleared.hidden) paint(d); }).catch(() => {});
   }
 
   // 401 from /api/*: full-screen "Sign in again" overlay (markup + CSS + form script come from GET /signin, the same
@@ -461,6 +643,7 @@
       lock.classList.add('over');
       document.body.append(lock);
       document.documentElement.style.overflow = 'hidden';
+      try { sessionStorage.setItem('md_renew_tried', '1'); } catch (_) {}
       doc.querySelectorAll('body script').forEach((sc) => { const n = document.createElement('script'); n.textContent = sc.textContent; document.body.append(n); });
       const ta = lock.querySelector('textarea'); if (ta) ta.focus({ preventScroll: true });
     });
@@ -503,7 +686,7 @@
   // element refs per card, collected once (buildCard) instead of querySelectorAll on every move
   function fxOf(node) {
     if (node._fx) return node._fx;
-    const fx = { stamps: {}, hints: {}, wash: node.querySelector('.card-wash'), ring: node.querySelector('.card-ring'), last: restingFx() };
+    const fx = { stamps: {}, hints: {}, wash: node.querySelector('.card-wash'), edge: node.querySelector('.card-edge'), ring: node.querySelector('.card-ring'), last: restingFx() };
     for (const s of node.querySelectorAll('.stamp')) fx.stamps[s.className.match(/stamp-(\w+)/)[1]] = s;
     for (const hn of node.querySelectorAll('.hint')) fx.hints[hn.className.match(/hint-(\w+)/)[1]] = hn;
     return (node._fx = fx);
@@ -518,10 +701,10 @@
     const q = clamp(p), qr = Math.round(q * 100) / 100;
     if (last.card === undefined) last.card = topCardData(node) || null;
     const card = last.card;
-    const k = clamp((p - 0.12) / 0.6);
+    const k = clamp((p - 0.3) / 0.7); // stamp appears at 30% of the commit threshold and is full size at the threshold
     for (const d in fx.stamps) {
       const s = fx.stamps[d], on = d === dir;
-      const o = on ? r3(k) : 0, sc = on ? r3(1.35 - 0.35 * k) : 1;
+      const o = on ? r3(k) : 0, sc = on ? r3(0.6 + 0.4 * k) : 1;
       if ((s._o ?? 0) !== o) { s.style.opacity = o; s._o = o; }
       if ((s._s ?? 1) !== sc) { s.style.scale = sc; s._s = sc; } // individual 'scale' property: no inherited custom property, no subtree restyle
     }
@@ -535,11 +718,12 @@
         fx.wash.style.background = `linear-gradient(${to}, transparent 25%, ${rgba(c, 0.32)} 100%)`;
         fx.ring.style.setProperty('--glow', rgba(c, 0.85));
         el.tint.style.setProperty('--tint', rgba(c, 0.55));
+        if (fx.edge) fx.edge.dataset.dir = cdir; // pack v2 direction glow (image per direction; opacity from --pull)
       }
       last.cdir = cdir;
     }
     const a = cdir ? qr : 0;
-    if (last.a !== a) { fx.wash.style.opacity = a; fx.ring.style.opacity = a; el.tint.style.opacity = r3(a * 0.8); last.a = a; }
+    if (last.a !== a) { if (fx.edge) fx.edge.style.setProperty('--pull', a); fx.wash.style.opacity = a; fx.ring.style.opacity = a; el.tint.style.opacity = r3(a * 0.8); last.a = a; }
     const bs = dir ? qr : 0;
     if (last.bdir !== dir || last.bs !== bs) {
       for (const d of DIRS) { const t = d === dir ? `scale(${r3(1 + 0.18 * bs)})` : ''; if ((actBtn[d]._t ?? '') !== t) { actBtn[d].style.transform = t; actBtn[d]._t = t; } }
@@ -547,17 +731,18 @@
     }
     // cards behind rise as the top card leaves (transform/opacity only)
     const rise = dir ? qr : 0;
-    if (last.rise !== rise) {
+    const par = dir && node._pos ? Math.round(clamp(node._pos.x / 12, -14, 14)) : 0; // parallax: back cards lean the other way
+    if (last.rise !== rise || last.par !== par) {
       for (const b of (fx.behind || (fx.behind = behindOf(node)))) {
         const depth = +b.dataset.depth; if (!depth) continue;
         const eff = depth - rise * 0.6;
         b.classList.toggle('dragging', q > 0);
-        b.style.transform = q > 0 ? `translate3d(0, ${r3(eff * 15)}px, 0) scale(${r3(1 - eff * 0.05)})` : '';
+        b.style.transform = q > 0 ? `translate3d(${r3(-par * Math.min(depth, 2) * 0.5)}px, ${r3(eff * 14)}px, 0) scale(${r3(1 - eff * 0.04)})` : '';
         if (depth === 3) b.style.opacity = q > 0 ? r3(q * 0.6) : '';
       }
-      last.rise = rise;
+      last.rise = rise; last.par = par;
     }
-    if (dir && p >= 1 && !node._armed) { node._armed = true; buzz(8); } else if (p < 1) node._armed = false;
+    if (dir && p >= 1 && !node._armed) { node._armed = true; buzz(HAPTIC.arm); sfx.cue('arm_tick'); stampSquash(fxOf(node).stamps[dir]); } else if (p < 1) node._armed = false;
   }
   function clearFeedback(node) {
     setFeedback(node, null, 0);
@@ -565,6 +750,11 @@
     for (const b of el.stack.querySelectorAll('.card')) if (b !== node) { b.classList.remove('dragging'); b.style.transform = ''; b.style.opacity = ''; }
     el.tint.style.opacity = 0;
     const fx = fxOf(node); fx.behind = null; fx.last = restingFx();
+  }
+  // pack v2 stamp squash: when the stamp locks in at the threshold it lands with squash & stretch (individual 'scale' only)
+  function stampSquash(s) {
+    if (!s || !s.animate || reduced()) return;
+    s.animate([{ scale: '1.18 0.86' }, { scale: '0.94 1.06', offset: 0.4 }, { scale: '1.02 0.98', offset: 0.7 }, { scale: '1' }], { duration: 380, easing: 'cubic-bezier(.05,.7,.1,1)' });
   }
   function place(node, x, y, rot) { node.style.transform = `translate3d(${r3(x)}px, ${r3(y)}px, 0) rotate(${r3(rot)}deg)`; }
   // mid-animation the DOM isn't at rest, so the first frame rewrites everything; at rest only changes are written
@@ -668,8 +858,8 @@
   }
   // Damped spring solved exactly (frame-rate independent: identical at 60, 90 or 120 Hz). zeta ~0.83: snappy, tiny overshoot.
   const SPRING_K = 640, SPRING_C = 42;
-  function springAxis(x0, v0) {
-    const w0 = Math.sqrt(SPRING_K), z = SPRING_C / (2 * w0), wd = w0 * Math.sqrt(1 - z * z), B = (v0 + z * w0 * x0) / wd;
+  function springAxis(x0, v0, K = SPRING_K, C = SPRING_C) {
+    const w0 = Math.sqrt(K), z = C / (2 * w0), wd = w0 * Math.sqrt(1 - z * z), B = (v0 + z * w0 * x0) / wd;
     return (t) => { const e = Math.exp(-z * w0 * t), c = Math.cos(wd * t), s = Math.sin(wd * t); return [e * (x0 * c + B * s), e * ((B * wd - z * w0 * x0) * c - (x0 * wd + z * w0 * B) * s)]; };
   }
   function springBack(node, from, v) {
@@ -717,6 +907,8 @@
     node.classList.add('flying', 'dragging');
     node.style.pointerEvents = 'none';
     setFeedback(node, dir, 1.2);
+    sfx.swish(dir);
+    promoteSettle(dir);
     let x = from.x, y = from.y, r = from.rot;
     const W = window.innerWidth, H = window.innerHeight;
     const axisX = dir === 'right' || dir === 'left';
@@ -761,6 +953,17 @@
     afterFrame(() => commit(card, dir, opts.text, opts.photos)); // motion first, then record (optimistic; network syncs after)
   }
 
+  // The next card springs up (CSS transform transition) and settles a 4° tilt with a K=300/C=26 spring. Uses the
+  // independent 'rotate' property on the compositor so it never fights the depth transform.
+  function promoteSettle(dir) {
+    if (reduced()) return;
+    const next = el.stack.querySelector('.card[data-depth="1"]:not(.flying)'); if (!next || !next.animate) return;
+    const sign = dir === 'left' ? 1 : dir === 'right' ? -1 : (Math.random() < 0.5 ? -1 : 1);
+    const sp = springAxis(4 * sign, 0, 300, 26), kf = [];
+    for (let t = 0; t <= 0.9; t += 1 / 60) kf.push({ rotate: `${r3(sp(t)[0])}deg` });
+    kf.push({ rotate: '0deg' });
+    next.animate(kf, { duration: 900, easing: 'linear', delay: 60 });
+  }
   // programmatic swipe (buttons / keyboard / sheet quick answers)
   function swipe(dir, opts = {}) {
     const node = el.stack.querySelector('.card[data-depth="0"]:not(.flying)');
@@ -815,7 +1018,7 @@
     tapTimer = setTimeout(() => { state.taps = []; dots.forEach((d) => d.classList.remove('on')); }, 720);
     if (state.taps.length >= 3) {
       state.taps = [];
-      buzz([6, 40, 6]);
+      buzz([10, 50, 10]);
       setTimeout(() => dots.forEach((d) => d.classList.remove('on')), 300);
       openSheet(topCardData(node));
     }
@@ -824,15 +1027,17 @@
   // ---------- sheet ----------
   // mode = which gesture Save records: 'tap3' (custom reply) or a direction flagged `reply` (e.g. "Something's off").
   function openSheet(card, { gesture = 'tap3', text = '', photos = [] } = {}) {
+    sfx.cue('sheet_open');
     if (card && card.divider) return openFold();
     if (!card) return;
     state.sheetCard = card; state.sheetOpenedAt = performance.now();
     const bot = $('#sheetBot'); bot.innerHTML = '';
-    bot.append(h('div', { class: 'avatar', style: `--accent:${card.color || '#7c6cf2'}` }, card.emoji || '🤖'),
+    const av = avatarFor(card); av.style.setProperty('--accent', card.color || '#7c6cf2');
+    bot.append(av,
       h('div', {}, card.source, h('small', {}, card.builtin ? 'Built into Morning Deck' : fmtTime(card.createdAt) + (card.sample ? ' · SAMPLE data' : ''))));
-    { const meta = $('#sheetMeta'); meta.innerHTML = ''; const du = dueInfo(card);
+    { const meta = $('#sheetMeta'); if (meta) { meta.innerHTML = ''; const du = dueInfo(card);
       if (du) meta.append(h('div', { class: `due-line sheet-due ${du.cls}` }, h('span', { class: 'due-ico', 'aria-hidden': 'true' }, '⏰'), du.text));
-      if (card.stale) meta.append(h('span', { class: 'chip chip-relevant' }, 'Still relevant? Pending 7+ days')); }
+      if (card.stale) meta.append(h('span', { class: 'chip chip-relevant' }, 'Still relevant? Pending 7+ days')); } }
     $('#sheetTitle').textContent = card.title;
     $('#sheetBody').textContent = card.body || '';
     $('#sheetDetails').textContent = card.details || '';
@@ -867,7 +1072,7 @@
     const botPrompt = card.rawGestures && card.rawGestures.tap3 && card.rawGestures.tap3.prompt;
     $('#replyLabel').textContent = askBot ? (botPrompt || `Reply or ask ${card.source || 'the bot'} a question`) : g.prompt || (askBot ? `Reply or ask ${card.source || 'the bot'} a question` : state.sheetGesture === 'tap3' ? 'Your reply' : `${g.label}: add a note`);
     el.reply.placeholder = state.sheetGesture === 'tap3' ? (card.builtin ? 'Ideas, bugs, wishes… or just add a photo' : 'Type your answer, or ask for more info…') : 'Optional: what happened?';
-    $('#sheetNote').textContent = askBot ? `Saving records your reply for ${card.source || 'the bot'} to pick up. Nothing is sent from here.` : 'Saving records your reply. Nothing is sent from here.';
+    { const note = $('#sheetNote'); if (note) note.textContent = askBot ? `Saving records your reply for ${card.source || 'the bot'} to pick up. Nothing is sent from here.` : 'Saving records your reply. Nothing is sent from here.'; }
     el.sheetWrap.dataset.mode = state.sheetGesture;
     el.sheetWrap.style.setProperty('--mode-c', COLORS[state.sheetGesture]);
     updateSave();
@@ -906,7 +1111,7 @@
     box.append(h('p', { class: 'voice-hint' }, msg || `Say ${labels.join(' · ')}`));
   }
   function confirmVoice(card, heard, dir) {
-    const box = $('#sheetVoice'); box.innerHTML = '';
+    const box = $('#sheetVoice'); if (!box) return; box.innerHTML = '';
     const g = dir && card.gestures[dir];
     if (!g || g.disabled) { renderVoice(card, `Heard “${heard || '…'}”. Try yes, no, later or skip.`); return; }
     const ok = h('button', { type: 'button', class: 'primary-btn', id: 'voiceConfirm' }, `Record “${g.label}”`);
@@ -1039,7 +1244,7 @@
     const node = el.thumbs.querySelector(`[data-key="${key}"]`);
     if (node) { node.classList.add('leaving'); setTimeout(() => node.remove(), reduced() ? 0 : 220); }
     if (p.url) setTimeout(() => URL.revokeObjectURL(p.url), 400);
-    buzz(6); updateSave();
+    buzz(10); updateSave();
   }
   function clearPhotos() {
     for (const p of state.photos) if (p.url) URL.revokeObjectURL(p.url);
@@ -1106,8 +1311,8 @@
     state.history.push(entry); state.session.push(entry);
     const pics = photos.length ? ` · ${photos.length} photo${photos.length > 1 ? 's' : ''}` : '';
     const label = gesture === 'tap3' ? (card.builtin ? 'Thanks! Suggestion saved' : 'Reply saved') : card.builtin && gesture === 'right' ? 'Love it · thanks!' : g.label;
-    toast(`${label}${card.builtin ? '' : ` · ${card.source}`}${pics}${gesture === 'up' ? ' · back tomorrow 6 AM' : ''}`, COLORS[gesture], 4000, { label: 'Undo', aria: `Undo answer to ${card.title}`, run: () => { if (state.history[state.history.length - 1] === entry) undo(); } });
-    buzz(gesture === 'right' ? [10, 40, 18] : gesture === 'left' ? 22 : 12); // distinct feel per answer
+    toast(`${label}${card.builtin ? '' : ` · ${card.source}`}${pics}${gesture === 'up' && (card.gestures.up || {}).snooze !== false ? (config.snoozeNote != null ? config.snoozeNote : ' · back tomorrow 6 AM') : ''}`, COLORS[gesture], 4000, { label: 'Undo', aria: `Undo answer to ${card.title}`, run: () => { if (state.history[state.history.length - 1] === entry) undo(); } });
+    buzz(HAPTIC[gesture] || HAPTIC.right); sfx.thunk(gesture); // distinct feel per answer
     // Optimistic: the card is already gone on screen; the network catches up. If this card's undo is still syncing,
     // wait for it so the server sees undo -> new answer in order.
     const send = () => (photos.length ? sendAnswer(payload, photos) : api('/api/answers', { method: 'POST', body: JSON.stringify(payload) }));
@@ -1118,7 +1323,7 @@
         if (e.status === 401) return;
         if (!photos.length) {
           if (transient(e)) { entry.queued = true; setOutbox([...outbox(), payload]); setStatus('Offline · answers will sync when you reconnect'); }
-          else toast(`Couldn't record: ${e.message}`, COLORS.left);
+          else { toast(`Couldn't record: ${e.message}`, COLORS.left); sfx.cue('error_soft'); }
           return;
         }
         if (transient(e)) {
@@ -1133,7 +1338,7 @@
           } catch (_) { /* no IndexedDB: fall through and give the reply back */ }
         }
         // Couldn't upload and couldn't queue: put the card back with the text + photos so nothing is lost.
-        toast(`Couldn't upload photos: ${e.message}. Your reply is back, try again.`, COLORS.left, 4200);
+        toast(`Couldn't upload photos: ${e.message}. Your reply is back, try again.`, COLORS.left, 4200); sfx.cue('error_soft');
         state.history = state.history.filter((x) => x !== entry); state.session = state.session.filter((x) => x !== entry);
         if (!state.deck.some((c) => c.id === card.id)) state.deck.unshift(card);
         el.cleared.hidden = true; el.app.classList.remove('is-cleared');
@@ -1172,7 +1377,7 @@
       place(node, from[0], from[1], from[2]); node.classList.add('dragging');
       springBack(node, { x: from[0], y: from[1], rot: from[2] }, { x: 0, y: 0 });
     }
-    toast(`Undone · ${entry.card.source}`, COLORS.undo);
+    toast(`Undone · ${entry.card.source}`, COLORS.undo); sfx.cue('undo');
     const sync = undoQueue = undoQueue.catch(() => {}).then(() => syncUndo(entry));
     syncChain.set(entry.card.id, sync);
     try { await sync; }
@@ -1192,6 +1397,13 @@
   // then stop the loop and hide the canvas so the summary underneath is clean and tappable. Canvas is pointer-events:none.
   // Light: ~130 pieces, canvas capped at 1.5x pixels, one setTransform per piece (no save/restore), batched by colour.
   let confettiRun = null;
+  // pack v2 confetti burst (self-animating SVG: hit flash + particles) at the sun; restarted by re-setting src
+  function burst() {
+    const b = $('#fxBurst'); if (!b) return;
+    if (reduced()) { b.hidden = true; return; }
+    b.hidden = false; b.src = '/assets/v2/confetti-burst.svg?' + Date.now();
+    clearTimeout(burst._t); burst._t = setTimeout(() => { b.hidden = true; }, 1400);
+  }
   function confetti() {
     if (reduced()) {
       const cv = $('#confetti');
@@ -1285,7 +1497,7 @@
   const isStandalone = () => displayMode() !== 'browser' || navigator.standalone === true;
   const install = { deferred: null, bipFired: false, installed: false };
   function diag(event, extra = {}) {
-    if (STATIC_DEMO) return; // no backend on the static demo
+    if (STATIC_DEMO || LOCAL_API) return; // no backend on the static demo or the friends app
     const body = { ua: navigator.userAgent, displayMode: displayMode(), bipFired: install.bipFired, swControlled: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
       standalone: isStandalone(), installed: install.installed, bipSupported: 'BeforeInstallPromptEvent' in window, secs: Math.round(performance.now() / 1000),
       ts: new Date().toISOString(), event, path: location.pathname, ...extra };
@@ -1413,23 +1625,42 @@
     const t = b.dataset.themeOpt; try { localStorage.setItem(THEME_KEY, t); } catch (_) {} applyTheme(t);
   }));
   applyTheme(currentTheme());
+  for (const [k, id] of [['sound', 'soundToggle'], ['ambient', 'ambientToggle'], ['haptics', 'hapticsToggle'], ['reduceFx', 'reduceFxToggle']]) {
+    const box = document.getElementById(id); if (!box) continue;
+    box.checked = prefs[k];
+    box.addEventListener('change', () => {
+      prefs[k] = box.checked; try { localStorage.setItem(PREF[k], box.checked ? '1' : '0'); } catch (_) {}
+      if (k === 'sound' && box.checked) { sfx.unlock(); sfx.thunk('right'); }
+      if ((k === 'sound' || k === 'ambient') && !box.checked) sfx.stopBed();
+      if (k === 'ambient' && box.checked && prefs.sound && state.loaded) { sfx.unlock(); sfx.startBed(); }
+      if (k === 'haptics' && box.checked) buzz(HAPTIC.arm);
+      document.documentElement.classList.toggle('reduce-fx', prefs.reduceFx);
+    });
+  }
+  document.documentElement.classList.toggle('reduce-fx', prefs.reduceFx);
 
   const panels = {
-    settings: $('#settingsWrap'), history: $('#historyWrap'), insights: $('#insightsWrap'), recap: $('#recapWrap'),
-    open() { return !this.settings.hidden || !this.history.hidden || !this.insights.hidden || !this.recap.hidden; },
-    show(name) { this[name].hidden = false; const x = this[name].querySelector('.panel-x'); if (x) x.focus({ preventScroll: true }); },
-    close(name) { this[name].hidden = true; },
-    closeTop() { if (!this.recap.hidden) this.close('recap'); else if (!this.insights.hidden) this.close('insights'); else if (!this.history.hidden) this.close('history'); else this.close('settings'); },
+    settings: $('#settingsWrap'), history: $('#historyWrap'), insights: $('#insightsWrap'), recap: $('#recapWrap'), waiting: $('#waitingWrap'),
+    // Null-safe: Morning Deck for Friends reuses this app.js without the history/insights/recap/waiting/settings panels.
+    open() { return [this.settings, this.history, this.insights, this.recap, this.waiting].some((p) => p && !p.hidden); },
+    show(name) { const p = this[name]; if (!p) return; p.hidden = false; const x = p.querySelector('.panel-x'); if (x) x.focus({ preventScroll: true }); },
+    close(name) { const p = this[name]; if (p) p.hidden = true; },
+    closeTop() { if (this.waiting && !this.waiting.hidden) this.close('waiting'); else if (this.recap && !this.recap.hidden) this.close('recap'); else if (this.insights && !this.insights.hidden) this.close('insights'); else if (this.history && !this.history.hidden) this.close('history'); else this.close('settings'); },
   };
   document.querySelectorAll('[data-close]').forEach((n) => n.addEventListener('click', () => panels.close(n.dataset.close)));
-  $('#settingsBtn').addEventListener('click', () => { panels.show('settings'); refreshNotify(); });
-  $('#historyBtn').addEventListener('click', () => { panels.show('history'); loadHistory(); });
-  $('#insightsBtn').addEventListener('click', () => { panels.show('insights'); loadInsights(); });
-  $('#insightsRowBtn').addEventListener('click', () => { panels.show('insights'); loadInsights(); });
+  const onClick = (sel, fn) => { const n = $(sel); if (n) n.addEventListener('click', fn); };
+  // Friends has #settingsBtn but its own settings UI; only bind the shared panel when #settingsWrap exists.
+  onClick('#settingsBtn', () => { if (!panels.settings) return; panels.show('settings'); refreshNotify(); });
+  onClick('#historyBtn', () => { panels.show('history'); loadHistory(); });
+  onClick('#insightsBtn', () => { panels.show('insights'); loadInsights(); });
+  onClick('#insightsRowBtn', () => { panels.show('insights'); loadInsights(); });
   const openRecap = () => { panels.show('recap'); loadRecap(); };
-  $('#recapRowBtn').addEventListener('click', openRecap);
-  $('#tileRecap').addEventListener('click', openRecap);
-  if (new URLSearchParams(location.search).get('view') === 'recap') setTimeout(openRecap, 0); // manifest shortcut
+  onClick('#recapRowBtn', openRecap);
+  onClick('#tileRecap', openRecap);
+  if (panels.recap && new URLSearchParams(location.search).get('view') === 'recap') setTimeout(openRecap, 0); // manifest shortcut
+  const openWaiting = () => { panels.show('waiting'); loadWaiting(); };
+  onClick('#waitingRowBtn', openWaiting);
+  if (panels.waiting && new URLSearchParams(location.search).get('view') === 'waiting') setTimeout(openWaiting, 0);
 
   // ---------- Insights: GET /api/insights (read-only). Hand-built SVG, no chart library. ----------
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1498,6 +1729,29 @@
   }
   function section(title, sub, ...kids) { return h('section', { class: 'ins-sec' }, h('div', { class: 'ins-sec-head' }, h('h4', {}, title), sub ? h('small', {}, sub) : null), ...kids); }
   // ---------- weekly recap (computed by GET /api/recap; read-only) ----------
+  // Skipped & snoozed: real cards + answers only (GET /api/waiting). Empty states say why, never filler.
+  async function loadWaiting() {
+    const body = $('#waitingBody');
+    let d; try { d = await api('/api/waiting'); } catch (e) { body.innerHTML = ''; body.append(h('p', { class: 'panel-sub' }, e.status === 401 ? 'Signed out.' : 'Could not load (offline?)')); return; }
+    const frag = document.createDocumentFragment();
+    const tile = (n, l, cls = '') => h('div', { class: 'ins-tile ' + cls }, h('b', {}, n), h('small', {}, l));
+    const oldest = Math.max(0, ...d.passed.concat(d.waiting).map((r) => r.daysWaiting));
+    frag.append(h('div', { class: 'ins-tiles' }, tile(d.totals.open, 'Open now', d.totals.open ? 'warn' : 'ok'), tile(d.totals.skipsRecorded, 'Skips recorded'),
+      tile(d.totals.snoozesRecorded, 'Snoozes recorded'), tile(d.totals.open ? `${oldest}d` : '–', 'Longest wait')));
+    const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const days = (n) => n === 0 ? 'today' : `${plural(n, 'day')} waiting`;
+    const list = (items, row, empty) => items.length ? h('ul', { class: 'recap-list' }, ...items.map(row)) : h('p', { class: 'ins-empty' }, empty);
+    frag.append(section('Keeps slipping', 'Open cards you skipped or snoozed, most passed first', list(d.passed, (r) => h('li', { class: 'recap-row' },
+      h('b', {}, `${r.emoji} ${r.title}`.trim()), h('small', {}, [r.skips ? plural(r.skips, 'skip') : '', r.snoozes ? plural(r.snoozes, 'snooze') : '', days(r.daysWaiting), r.source, r.snoozedUntil ? 'back at 6 AM' : ''].filter(Boolean).join(' · '))),
+      d.totals.open ? 'None of the open cards has been skipped or snoozed yet.' : 'Nothing open right now, so nothing is slipping.')));
+    if (d.waiting.length) frag.append(section('Waiting, not yet passed', 'Open cards with no skip or snooze', list(d.waiting.slice(0, 15), (r) => h('li', { class: 'recap-row' },
+      h('b', {}, `${r.emoji} ${r.title}`.trim()), h('small', {}, `${days(r.daysWaiting)} · ${r.source}`)), '')));
+    frag.append(section('Bots with the most open items', 'Open cards per bot', list(d.bots, (b, i) => h('li', { class: 'recap-row' + (i === 0 ? ' recap-top' : '') },
+      h('b', {}, `${b.emoji || '🤖'} ${b.source}`), h('small', {}, `${b.open} open${b.passed ? ` · ${b.passed} passed over` : ''} · oldest ${b.oldestDays}d`)), 'No bot has an open card.')));
+    const first = d.history.firstAnswer ? new Date(d.history.firstAnswer).toLocaleDateString('en-US', { timeZone: TZ, month: 'short', day: 'numeric' }) : null;
+    frag.append(h('p', { class: 'ins-note' }, `${d.history.note} ${first ? `Recorded since ${first}: ${plural(d.history.answers, 'answer')}.` : 'No answers recorded yet.'}${d.demo ? ' Demo: SAMPLE data.' : ''}`));
+    body.innerHTML = ''; body.append(frag);
+  }
   async function loadRecap() {
     const body = $('#recapBody');
     let d;
@@ -1592,19 +1846,20 @@
 
   // Notify me: subscribe this device to Web Push (server keeps subscriptions in data/push.json).
   const notifyToggle = $('#notifyToggle'), notifyHint = $('#notifyHint');
-  const pushSupported = () => !STATIC_DEMO && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const pushSupported = () => !STATIC_DEMO && !LOCAL_API && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   function b64uToBytes(s) { const p = '='.repeat((4 - (s.length % 4)) % 4); const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (ch) => ch.charCodeAt(0)); }
   async function currentSub() { try { const reg = await navigator.serviceWorker.getRegistration(); return reg ? await reg.pushManager.getSubscription() : null; } catch (_) { return null; } }
   async function refreshNotify() {
-    if (!pushSupported() || config.demo) { notifyToggle.checked = false; notifyToggle.disabled = true; notifyHint.textContent = config.demo ? 'Not available in the demo' : 'This browser can\u2019t do notifications'; return; }
+    if (!notifyToggle) return; // friends has its own settings UI, no shared notify toggle
+    if (!pushSupported() || config.demo) { notifyToggle.checked = false; notifyToggle.disabled = true; if (notifyHint) notifyHint.textContent = config.demo ? 'Not available in the demo' : 'This browser can\u2019t do notifications'; return; }
     let key = {}; try { key = await api('/api/push/key'); } catch (_) {}
-    if (!key.enabled) { notifyToggle.disabled = true; notifyToggle.checked = false; notifyHint.textContent = 'Notifications aren\u2019t set up on the server yet'; return; }
+    if (!key.enabled) { notifyToggle.disabled = true; notifyToggle.checked = false; if (notifyHint) notifyHint.textContent = 'Notifications aren\u2019t set up on the server yet'; return; }
     notifyToggle.disabled = false;
     const sub = await currentSub();
     notifyToggle.checked = !!sub && Notification.permission === 'granted';
-    notifyHint.textContent = Notification.permission === 'denied' ? 'Blocked in Chrome\u2019s site settings' : notifyToggle.checked ? 'On for this device' : 'A morning ping when cards are waiting';
+    if (notifyHint) notifyHint.textContent = Notification.permission === 'denied' ? 'Blocked in Chrome\u2019s site settings' : notifyToggle.checked ? 'On for this device' : 'A morning ping when cards are waiting';
   }
-  notifyToggle.addEventListener('change', async () => {
+  if (notifyToggle) notifyToggle.addEventListener('change', async () => {
     const want = notifyToggle.checked; notifyToggle.disabled = true;
     try {
       if (want) {
@@ -1635,11 +1890,11 @@
   // Local only: it never calls the API, never touches state.deck and never records an answer.
   const TOUR_KEY = 'md_tour_done';
   const TOUR_STEPS = [
-    { g: 'right', icon: '→', title: 'Swipe right', say: 'Right means yes / the main choice.' },
-    { g: 'left', icon: '←', title: 'Swipe left', say: 'Left means no / the other choice.' },
-    { g: 'up', icon: '↑', title: 'Swipe up', say: 'Up means later: the card comes back.' },
-    { g: 'down', icon: '↓', title: 'Swipe down', say: 'Down means skip.' },
-    { g: 'tap3', icon: '•••', title: 'Triple-tap', say: 'Tap three times quickly to see details or type a reply.' },
+    { g: 'right', icon: 'keep', title: 'Swipe right', say: 'Right means yes / the main choice.' },
+    { g: 'left', icon: 'skip', title: 'Swipe left', say: 'Left means no / the other choice.' },
+    { g: 'up', icon: 'later', title: 'Swipe up', say: 'Up means later: the card comes back.' },
+    { g: 'down', icon: 'moved', title: 'Swipe down', say: 'Down means skip.' },
+    { g: 'tap3', icon: 'details', title: 'Triple-tap', say: 'Tap three times quickly to see details or type a reply.' },
   ];
   const tour = { open: false };
   function tourDone() { try { return localStorage.getItem(TOUR_KEY) === '1'; } catch (_) { return true; } }
@@ -1656,6 +1911,7 @@
     const card = h('div', { class: 'tour-card', role: 'group', 'aria-label': 'Practice card' },
       h('div', { class: 'tour-badge' }, 'PRACTICE \u00b7 not saved'),
       h('div', { class: 'tour-icon', 'aria-hidden': 'true' }),
+      h('img', { class: 'tour-hand', src: '/assets/fx/ghost-hand.svg', alt: '', width: '120', height: '120', draggable: 'false' }),
       h('h3', { class: 'tour-title' }),
       h('p', { class: 'tour-say' }),
       h('p', { class: 'tour-note' }, 'This is a practice card. Nothing you do here is recorded or sent.'));
@@ -1670,7 +1926,7 @@
     const show = () => {
       const s = TOUR_STEPS[tour.step];
       card.dataset.g = s.g; card.style.setProperty('--tc', COLORS[s.g]);
-      card.querySelector('.tour-icon').textContent = s.icon;
+      card.querySelector('.tour-icon').replaceChildren(icon(s.icon, 'pk-icon tour-svg'));
       card.querySelector('.tour-title').textContent = `${tour.step + 1}/5 \u00b7 ${s.title}`;
       card.querySelector('.tour-say').textContent = s.say;
       wrap.dataset.step = s.g;
@@ -1679,8 +1935,8 @@
     };
     const advance = (g) => {
       const s = TOUR_STEPS[tour.step];
-      if (g !== s.g) { live.textContent = `That was ${g === 'tap3' ? 'a triple-tap' : 'a swipe ' + g}. Try: ${s.title.toLowerCase()}.`; buzz(8); card.style.transition = 'transform .22s cubic-bezier(.16,1,.3,1)'; card.style.transform = ''; card.classList.remove('tour-shake'); void card.offsetWidth; card.classList.add('tour-shake'); return; }
-      buzz(15); live.textContent = `${s.title}: got it.`;
+      if (g !== s.g) { live.textContent = `That was ${g === 'tap3' ? 'a triple-tap' : 'a swipe ' + g}. Try: ${s.title.toLowerCase()}.`; buzz(10); sfx.cue('tour_nudge'); card.style.transition = 'transform .22s cubic-bezier(.16,1,.3,1)'; card.style.transform = ''; card.classList.remove('tour-shake'); void card.offsetWidth; card.classList.add('tour-shake'); return; }
+      buzz(15); sfx.cue('tour_ok'); live.textContent = `${s.title}: got it.`;
       const off = { right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1], tap3: [0, 0] }[g];
       card.style.transition = reduced() ? 'opacity .15s' : 'transform .26s cubic-bezier(.16,1,.3,1), opacity .26s';
       if (!reduced()) card.style.transform = g === 'tap3' ? 'scale(1.06)' : `translate3d(${off[0] * 420}px, ${off[1] * 700}px, 0) rotate(${off[0] * 14}deg)`;
@@ -1713,7 +1969,7 @@
   if (tourRow) tourRow.addEventListener('click', () => { panels.close('settings'); startTour(); });
   window.__mdTour = { start: startTour, isOpen: () => tour.open }; // test hook (no data access)
 
-  flushOutbox().finally(() => loadDeck({ initial: true })).finally(() => { if (!state.locked && !tourDone() && new URLSearchParams(location.search).get('tour') !== '0') setTimeout(startTour, 500); });
+  flushOutbox().finally(() => loadDeck({ initial: true })).finally(() => { if (!LOCAL_API && !state.locked && !tourDone() && new URLSearchParams(location.search).get('tour') !== '0') setTimeout(startTour, 500); });
   if ('serviceWorker' in navigator) {
     // App updates: the new SW skips waiting and claims this page; reload once to pick up the new shell,
     // but never mid-swipe, with the reply sheet open, or while an answer/photo is still being sent.
@@ -1731,5 +1987,5 @@
       document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
     }).catch((e) => console.warn('SW registration failed', e)));
   }
-  window.MorningDeck = { state, swipe, openSheet, undo, flushOutbox, syncViewport, confetti, install, diag, loadHistory, loadInsights, panels, applyTheme, render, openFold }; // handy for debugging
+  window.MorningDeck = { state, swipe, openSheet, closeSheet, undo, flushOutbox, syncViewport, confetti, install, diag, loadDeck, loadConfig, toast, config, loadHistory, loadInsights, panels, applyTheme, render, openFold }; // used by the friends UI; handy for debugging
 })();

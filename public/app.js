@@ -187,13 +187,13 @@
   async function loadConfig() {
     try {
       const c = await api('/api/config');
-      Object.assign(config, { demo: !!c.demo, uploads: c.uploads !== false, greetingName: c.greetingName || '' });
+      Object.assign(config, { demo: !!c.demo, uploads: c.uploads !== false, greetingName: c.greetingName || '', clearedNote: c.clearedNote || '', snoozeNote: c.snoozeNote });
       try { localStorage.setItem(NAME_KEY, config.greetingName); } catch (_) {}
     } catch (_) { /* older server or offline: keep cached values */ }
     greeting();
-    $('#demoBanner').hidden = !config.demo;
+    const demoBanner = $('#demoBanner'); if (demoBanner) demoBanner.hidden = !config.demo;
     document.documentElement.classList.toggle('demo', config.demo);
-    el.photoBtn.closest('.photo-row').hidden = !config.uploads;
+    const photoRow = el.photoBtn && el.photoBtn.closest('.photo-row'); if (photoRow) photoRow.hidden = !config.uploads;
   }
   let toastTimer;
   function toast(msg, color = '#fff', ms = 1900, action) {
@@ -215,7 +215,9 @@
   // One code path: the app always talks to /api/*. Normally that's the server; in the static demo (GitHub Pages,
   // window.MD_STATIC_DEMO, or ?demo=static) an in-browser mock answers instead. Nothing else changes.
   const STATIC_DEMO = window.MD_STATIC_DEMO === true || /\.github\.io$/i.test(location.hostname) || new URLSearchParams(location.search).get('demo') === 'static';
-  const rawFetch = STATIC_DEMO ? mockApi() : (path, opts) => fetch(path, opts);
+  // window.MD_API_FETCH: a page can plug in its own /api/* implementation (the friends app answers from this browser's storage).
+  const LOCAL_API = typeof window.MD_API_FETCH === 'function';
+  const rawFetch = LOCAL_API ? window.MD_API_FETCH : STATIC_DEMO ? mockApi() : (path, opts) => fetch(path, opts);
   let inflight = 0; // API calls in progress; an app update waits for these before reloading
   const apiFetch = (path, opts) => { inflight++; return Promise.resolve().then(() => rawFetch(path, opts)).finally(() => { inflight--; }); };
   function mockApi() {
@@ -283,7 +285,7 @@
   let renewing = null;
   const withTimeout = (pr, ms) => Promise.race([pr, new Promise((r) => setTimeout(() => r(false), ms))]);
   function renewSession() {
-    if (STATIC_DEMO) return Promise.resolve(false);
+    if (STATIC_DEMO || LOCAL_API) return Promise.resolve(false);
     return renewing || (renewing = withTimeout((async () => {
       const key = await getDevKey(); if (!key) return false;
       const ac = typeof AbortController === 'function' ? new AbortController() : null; const t = setTimeout(() => ac && ac.abort(), 3500);
@@ -296,7 +298,7 @@
   }
   let keyAsked = false;
   async function ensureDeviceKey() {
-    if (STATIC_DEMO || keyAsked) return; keyAsked = true;
+    if (STATIC_DEMO || LOCAL_API || keyAsked) return; keyAsked = true;
     if (await getDevKey()) return;
     try {
       const r = await fetch('/api/session/key', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' });
@@ -595,7 +597,7 @@
     const list = state.session.length ? state.session.map((e) => ({ card: e.card, gesture: e.gesture, label: e.card.gestures[e.gesture].label, text: e.payload.text, pics: e.photos.length }))
       : (state.todayAnswers || []).map((a) => ({ card: { title: a.cardTitle, source: a.source, emoji: a.builtin ? '🌅' : '' }, gesture: a.gesture, label: a.label, text: a.text, pics: (a.attachments || []).length }));
     $('#clearedSub').textContent = list.length
-      ? `You cleared ${list.length} card${list.length > 1 ? 's' : ''}${state.session.length ? '' : ' today'}. ${config.demo ? 'This is a demo, so nothing was saved. Reload for a fresh deck.' : 'Your bots will pick up your answers.'}`
+      ? `You cleared ${list.length} card${list.length > 1 ? 's' : ''}${state.session.length ? '' : ' today'}. ${config.clearedNote || (config.demo ? 'This is a demo, so nothing was saved. Reload for a fresh deck.' : 'Your bots will pick up your answers.')}`
       : 'Nothing waiting on you right now. Enjoy your coffee ☕';
     const chips = $('#summaryChips'); chips.innerHTML = '';
     const snoozed = (x) => x.gesture === 'up' && (x.card.gestures ? x.card.gestures.up.snooze : x.label === 'Later');
@@ -1033,9 +1035,9 @@
     const av = avatarFor(card); av.style.setProperty('--accent', card.color || '#7c6cf2');
     bot.append(av,
       h('div', {}, card.source, h('small', {}, card.builtin ? 'Built into Morning Deck' : fmtTime(card.createdAt) + (card.sample ? ' · SAMPLE data' : ''))));
-    { const meta = $('#sheetMeta'); meta.innerHTML = ''; const du = dueInfo(card);
+    { const meta = $('#sheetMeta'); if (meta) { meta.innerHTML = ''; const du = dueInfo(card);
       if (du) meta.append(h('div', { class: `due-line sheet-due ${du.cls}` }, h('span', { class: 'due-ico', 'aria-hidden': 'true' }, '⏰'), du.text));
-      if (card.stale) meta.append(h('span', { class: 'chip chip-relevant' }, 'Still relevant? Pending 7+ days')); }
+      if (card.stale) meta.append(h('span', { class: 'chip chip-relevant' }, 'Still relevant? Pending 7+ days')); } }
     $('#sheetTitle').textContent = card.title;
     $('#sheetBody').textContent = card.body || '';
     $('#sheetDetails').textContent = card.details || '';
@@ -1070,7 +1072,7 @@
     const botPrompt = card.rawGestures && card.rawGestures.tap3 && card.rawGestures.tap3.prompt;
     $('#replyLabel').textContent = askBot ? (botPrompt || `Reply or ask ${card.source || 'the bot'} a question`) : g.prompt || (askBot ? `Reply or ask ${card.source || 'the bot'} a question` : state.sheetGesture === 'tap3' ? 'Your reply' : `${g.label}: add a note`);
     el.reply.placeholder = state.sheetGesture === 'tap3' ? (card.builtin ? 'Ideas, bugs, wishes… or just add a photo' : 'Type your answer, or ask for more info…') : 'Optional: what happened?';
-    $('#sheetNote').textContent = askBot ? `Saving records your reply for ${card.source || 'the bot'} to pick up. Nothing is sent from here.` : 'Saving records your reply. Nothing is sent from here.';
+    { const note = $('#sheetNote'); if (note) note.textContent = askBot ? `Saving records your reply for ${card.source || 'the bot'} to pick up. Nothing is sent from here.` : 'Saving records your reply. Nothing is sent from here.'; }
     el.sheetWrap.dataset.mode = state.sheetGesture;
     el.sheetWrap.style.setProperty('--mode-c', COLORS[state.sheetGesture]);
     updateSave();
@@ -1109,7 +1111,7 @@
     box.append(h('p', { class: 'voice-hint' }, msg || `Say ${labels.join(' · ')}`));
   }
   function confirmVoice(card, heard, dir) {
-    const box = $('#sheetVoice'); box.innerHTML = '';
+    const box = $('#sheetVoice'); if (!box) return; box.innerHTML = '';
     const g = dir && card.gestures[dir];
     if (!g || g.disabled) { renderVoice(card, `Heard “${heard || '…'}”. Try yes, no, later or skip.`); return; }
     const ok = h('button', { type: 'button', class: 'primary-btn', id: 'voiceConfirm' }, `Record “${g.label}”`);
@@ -1309,7 +1311,7 @@
     state.history.push(entry); state.session.push(entry);
     const pics = photos.length ? ` · ${photos.length} photo${photos.length > 1 ? 's' : ''}` : '';
     const label = gesture === 'tap3' ? (card.builtin ? 'Thanks! Suggestion saved' : 'Reply saved') : card.builtin && gesture === 'right' ? 'Love it · thanks!' : g.label;
-    toast(`${label}${card.builtin ? '' : ` · ${card.source}`}${pics}${gesture === 'up' ? ' · back tomorrow 6 AM' : ''}`, COLORS[gesture], 4000, { label: 'Undo', aria: `Undo answer to ${card.title}`, run: () => { if (state.history[state.history.length - 1] === entry) undo(); } });
+    toast(`${label}${card.builtin ? '' : ` · ${card.source}`}${pics}${gesture === 'up' && (card.gestures.up || {}).snooze !== false ? (config.snoozeNote != null ? config.snoozeNote : ' · back tomorrow 6 AM') : ''}`, COLORS[gesture], 4000, { label: 'Undo', aria: `Undo answer to ${card.title}`, run: () => { if (state.history[state.history.length - 1] === entry) undo(); } });
     buzz(HAPTIC[gesture] || HAPTIC.right); sfx.thunk(gesture); // distinct feel per answer
     // Optimistic: the card is already gone on screen; the network catches up. If this card's undo is still syncing,
     // wait for it so the server sees undo -> new answer in order.
@@ -1495,7 +1497,7 @@
   const isStandalone = () => displayMode() !== 'browser' || navigator.standalone === true;
   const install = { deferred: null, bipFired: false, installed: false };
   function diag(event, extra = {}) {
-    if (STATIC_DEMO) return; // no backend on the static demo
+    if (STATIC_DEMO || LOCAL_API) return; // no backend on the static demo or the friends app
     const body = { ua: navigator.userAgent, displayMode: displayMode(), bipFired: install.bipFired, swControlled: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
       standalone: isStandalone(), installed: install.installed, bipSupported: 'BeforeInstallPromptEvent' in window, secs: Math.round(performance.now() / 1000),
       ts: new Date().toISOString(), event, path: location.pathname, ...extra };
@@ -1639,23 +1641,26 @@
 
   const panels = {
     settings: $('#settingsWrap'), history: $('#historyWrap'), insights: $('#insightsWrap'), recap: $('#recapWrap'), waiting: $('#waitingWrap'),
-    open() { return !this.settings.hidden || !this.history.hidden || !this.insights.hidden || !this.recap.hidden || !this.waiting.hidden; },
-    show(name) { this[name].hidden = false; const x = this[name].querySelector('.panel-x'); if (x) x.focus({ preventScroll: true }); },
-    close(name) { this[name].hidden = true; },
-    closeTop() { if (!this.waiting.hidden) this.close('waiting'); else if (!this.recap.hidden) this.close('recap'); else if (!this.insights.hidden) this.close('insights'); else if (!this.history.hidden) this.close('history'); else this.close('settings'); },
+    // Null-safe: Morning Deck for Friends reuses this app.js without the history/insights/recap/waiting/settings panels.
+    open() { return [this.settings, this.history, this.insights, this.recap, this.waiting].some((p) => p && !p.hidden); },
+    show(name) { const p = this[name]; if (!p) return; p.hidden = false; const x = p.querySelector('.panel-x'); if (x) x.focus({ preventScroll: true }); },
+    close(name) { const p = this[name]; if (p) p.hidden = true; },
+    closeTop() { if (this.waiting && !this.waiting.hidden) this.close('waiting'); else if (this.recap && !this.recap.hidden) this.close('recap'); else if (this.insights && !this.insights.hidden) this.close('insights'); else if (this.history && !this.history.hidden) this.close('history'); else this.close('settings'); },
   };
   document.querySelectorAll('[data-close]').forEach((n) => n.addEventListener('click', () => panels.close(n.dataset.close)));
-  $('#settingsBtn').addEventListener('click', () => { panels.show('settings'); refreshNotify(); });
-  $('#historyBtn').addEventListener('click', () => { panels.show('history'); loadHistory(); });
-  $('#insightsBtn').addEventListener('click', () => { panels.show('insights'); loadInsights(); });
-  $('#insightsRowBtn').addEventListener('click', () => { panels.show('insights'); loadInsights(); });
+  const onClick = (sel, fn) => { const n = $(sel); if (n) n.addEventListener('click', fn); };
+  // Friends has #settingsBtn but its own settings UI; only bind the shared panel when #settingsWrap exists.
+  onClick('#settingsBtn', () => { if (!panels.settings) return; panels.show('settings'); refreshNotify(); });
+  onClick('#historyBtn', () => { panels.show('history'); loadHistory(); });
+  onClick('#insightsBtn', () => { panels.show('insights'); loadInsights(); });
+  onClick('#insightsRowBtn', () => { panels.show('insights'); loadInsights(); });
   const openRecap = () => { panels.show('recap'); loadRecap(); };
-  $('#recapRowBtn').addEventListener('click', openRecap);
-  $('#tileRecap').addEventListener('click', openRecap);
-  if (new URLSearchParams(location.search).get('view') === 'recap') setTimeout(openRecap, 0); // manifest shortcut
+  onClick('#recapRowBtn', openRecap);
+  onClick('#tileRecap', openRecap);
+  if (panels.recap && new URLSearchParams(location.search).get('view') === 'recap') setTimeout(openRecap, 0); // manifest shortcut
   const openWaiting = () => { panels.show('waiting'); loadWaiting(); };
-  $('#waitingRowBtn').addEventListener('click', openWaiting);
-  if (new URLSearchParams(location.search).get('view') === 'waiting') setTimeout(openWaiting, 0);
+  onClick('#waitingRowBtn', openWaiting);
+  if (panels.waiting && new URLSearchParams(location.search).get('view') === 'waiting') setTimeout(openWaiting, 0);
 
   // ---------- Insights: GET /api/insights (read-only). Hand-built SVG, no chart library. ----------
   const SVGNS = 'http://www.w3.org/2000/svg';
@@ -1841,19 +1846,20 @@
 
   // Notify me: subscribe this device to Web Push (server keeps subscriptions in data/push.json).
   const notifyToggle = $('#notifyToggle'), notifyHint = $('#notifyHint');
-  const pushSupported = () => !STATIC_DEMO && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const pushSupported = () => !STATIC_DEMO && !LOCAL_API && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
   function b64uToBytes(s) { const p = '='.repeat((4 - (s.length % 4)) % 4); const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (ch) => ch.charCodeAt(0)); }
   async function currentSub() { try { const reg = await navigator.serviceWorker.getRegistration(); return reg ? await reg.pushManager.getSubscription() : null; } catch (_) { return null; } }
   async function refreshNotify() {
-    if (!pushSupported() || config.demo) { notifyToggle.checked = false; notifyToggle.disabled = true; notifyHint.textContent = config.demo ? 'Not available in the demo' : 'This browser can\u2019t do notifications'; return; }
+    if (!notifyToggle) return; // friends has its own settings UI, no shared notify toggle
+    if (!pushSupported() || config.demo) { notifyToggle.checked = false; notifyToggle.disabled = true; if (notifyHint) notifyHint.textContent = config.demo ? 'Not available in the demo' : 'This browser can\u2019t do notifications'; return; }
     let key = {}; try { key = await api('/api/push/key'); } catch (_) {}
-    if (!key.enabled) { notifyToggle.disabled = true; notifyToggle.checked = false; notifyHint.textContent = 'Notifications aren\u2019t set up on the server yet'; return; }
+    if (!key.enabled) { notifyToggle.disabled = true; notifyToggle.checked = false; if (notifyHint) notifyHint.textContent = 'Notifications aren\u2019t set up on the server yet'; return; }
     notifyToggle.disabled = false;
     const sub = await currentSub();
     notifyToggle.checked = !!sub && Notification.permission === 'granted';
-    notifyHint.textContent = Notification.permission === 'denied' ? 'Blocked in Chrome\u2019s site settings' : notifyToggle.checked ? 'On for this device' : 'A morning ping when cards are waiting';
+    if (notifyHint) notifyHint.textContent = Notification.permission === 'denied' ? 'Blocked in Chrome\u2019s site settings' : notifyToggle.checked ? 'On for this device' : 'A morning ping when cards are waiting';
   }
-  notifyToggle.addEventListener('change', async () => {
+  if (notifyToggle) notifyToggle.addEventListener('change', async () => {
     const want = notifyToggle.checked; notifyToggle.disabled = true;
     try {
       if (want) {
@@ -1963,7 +1969,7 @@
   if (tourRow) tourRow.addEventListener('click', () => { panels.close('settings'); startTour(); });
   window.__mdTour = { start: startTour, isOpen: () => tour.open }; // test hook (no data access)
 
-  flushOutbox().finally(() => loadDeck({ initial: true })).finally(() => { if (!state.locked && !tourDone() && new URLSearchParams(location.search).get('tour') !== '0') setTimeout(startTour, 500); });
+  flushOutbox().finally(() => loadDeck({ initial: true })).finally(() => { if (!LOCAL_API && !state.locked && !tourDone() && new URLSearchParams(location.search).get('tour') !== '0') setTimeout(startTour, 500); });
   if ('serviceWorker' in navigator) {
     // App updates: the new SW skips waiting and claims this page; reload once to pick up the new shell,
     // but never mid-swipe, with the reply sheet open, or while an answer/photo is still being sent.
@@ -1981,5 +1987,5 @@
       document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
     }).catch((e) => console.warn('SW registration failed', e)));
   }
-  window.MorningDeck = { state, swipe, openSheet, undo, flushOutbox, syncViewport, confetti, install, diag, loadHistory, loadInsights, panels, applyTheme, render, openFold }; // handy for debugging
+  window.MorningDeck = { state, swipe, openSheet, closeSheet, undo, flushOutbox, syncViewport, confetti, install, diag, loadDeck, loadConfig, toast, config, loadHistory, loadInsights, panels, applyTheme, render, openFold }; // used by the friends UI; handy for debugging
 })();

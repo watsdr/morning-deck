@@ -1,8 +1,8 @@
-/* Morning Deck for Friends — ICS (iCalendar) and RSS/Atom parsing, all in the browser. */
+/* Morning Deck for Friends — ICS (iCalendar) parsing, all in the browser. */
 (() => {
   'use strict';
-  const M = window.MDF; const CFG = M.CFG;
-  const { FriendlyError, http, clip, strip } = M; const { hash } = M.svcKit;
+  const M = window.MDF;
+  const { hash } = M.svcKit;
 
   // ---------- ICS ----------
   const WIN_TZ = { 'UTC': 'UTC', 'GMT Standard Time': 'Europe/London', 'Greenwich Standard Time': 'Atlantic/Reykjavik', 'W. Europe Standard Time': 'Europe/Berlin', 'Romance Standard Time': 'Europe/Paris', 'Central Europe Standard Time': 'Europe/Budapest', 'Central European Standard Time': 'Europe/Warsaw', 'E. Europe Standard Time': 'Europe/Chisinau', 'FLE Standard Time': 'Europe/Kiev', 'GTB Standard Time': 'Europe/Bucharest', 'Russian Standard Time': 'Europe/Moscow', 'Eastern Standard Time': 'America/New_York', 'Central Standard Time': 'America/Chicago', 'Mountain Standard Time': 'America/Denver', 'US Mountain Standard Time': 'America/Phoenix', 'Pacific Standard Time': 'America/Los_Angeles', 'Alaskan Standard Time': 'America/Anchorage', 'Hawaiian Standard Time': 'Pacific/Honolulu', 'Atlantic Standard Time': 'America/Halifax', 'Canada Central Standard Time': 'America/Regina', 'E. South America Standard Time': 'America/Sao_Paulo', 'Argentina Standard Time': 'America/Buenos_Aires', 'SA Pacific Standard Time': 'America/Bogota', 'Central Standard Time (Mexico)': 'America/Mexico_City', 'India Standard Time': 'Asia/Kolkata', 'China Standard Time': 'Asia/Shanghai', 'Tokyo Standard Time': 'Asia/Tokyo', 'Korea Standard Time': 'Asia/Seoul', 'Singapore Standard Time': 'Asia/Singapore', 'Arabian Standard Time': 'Asia/Dubai', 'Israel Standard Time': 'Asia/Jerusalem', 'South Africa Standard Time': 'Africa/Johannesburg', 'AUS Eastern Standard Time': 'Australia/Sydney', 'E. Australia Standard Time': 'Australia/Brisbane', 'W. Australia Standard Time': 'Australia/Perth', 'New Zealand Standard Time': 'Pacific/Auckland' };
@@ -102,27 +102,5 @@
     return out;
   }
 
-  // ---------- RSS / Atom ----------
-  function parseFeed(xml) {
-    const doc = new DOMParser().parseFromString(xml, 'application/xml');
-    if (doc.querySelector('parsererror') || !(doc.querySelector('rss, feed, rdf\\:RDF, RDF'))) throw new FriendlyError('That link isn’t an RSS or Atom feed');
-    const kid = (n, name) => [...n.children].find((c) => c.localName === name);
-    const txt = (n, name) => { const x = kid(n, name); return x ? x.textContent.trim() : ''; };
-    const chan = doc.querySelector('channel') || doc.documentElement;
-    const title = txt(chan, 'title');
-    const items = [...doc.getElementsByTagName('item')].map((it) => ({ title: strip(txt(it, 'title')), link: txt(it, 'link') || txt(it, 'guid'), date: txt(it, 'pubDate') || txt(it, 'date'), summary: strip(txt(it, 'description')) }));
-    const entries = [...doc.getElementsByTagName('entry')].map((it) => { const ls = [...it.children].filter((c) => c.localName === 'link'); const l = ls.find((x) => (x.getAttribute('rel') || 'alternate') === 'alternate') || ls[0]; return { title: strip(txt(it, 'title')), link: l ? l.getAttribute('href') : '', date: txt(it, 'updated') || txt(it, 'published'), summary: strip(txt(it, 'summary') || txt(it, 'content')) }; });
-    return { title, items: items.length ? items : entries };
-  }
-  // knownBlocked: publishers we know send no CORS headers, so skip the doomed direct request
-  async function fetchFeed(url, useRelay, { knownBlocked = false } = {}) {
-    let directErr = new FriendlyError(`${new URL(url).hostname} doesn’t let browser apps read its feed.`, { cors: true });
-    if (!(knownBlocked && useRelay)) try { const r = await http(url, { json: false, service: new URL(url).hostname.replace(/^www\./, ''), timeout: 9000 }); return { ...parseFeed(await r.text()), via: 'direct' }; }
-    catch (e) { directErr = e; }
-    if (!useRelay || !CFG.rssRelay) throw directErr.cors ? new FriendlyError(`${new URL(url).hostname} doesn’t let browser apps read its feed. Turn on the feed relay to use it.`) : directErr;
-    const j = await http(CFG.rssRelay + encodeURIComponent(url), { service: 'the feed relay (rss2json.com)', timeout: 12000 });
-    if (!j || j.status !== 'ok') throw new FriendlyError(`The feed relay couldn’t read that feed${j && j.message ? ` (${clip(j.message, 80)})` : ''}`);
-    return { title: (j.feed && j.feed.title) || '', items: (j.items || []).map((x) => ({ title: strip(x.title), link: x.link, date: x.pubDate, summary: strip(x.description) })), via: 'relay' };
-  }
-  M.parseICS = parseICS; M.parseFeed = parseFeed; M.fetchFeed = fetchFeed;
+  M.parseICS = parseICS;
 })();

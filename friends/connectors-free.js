@@ -1,5 +1,5 @@
 /* Morning Deck for Friends — connectors that work with no app registration:
- * Weather (Open-Meteo), News/RSS, My reminders, Todoist, GitHub, Calendar link (ICS). */
+ * Weather (Open-Meteo), My reminders, Todoist, GitHub, Calendar link (ICS). */
 (() => {
   'use strict';
   const M = window.MDF;
@@ -77,63 +77,6 @@
       if (d('uv_index_max') >= 8) cards.push({ ...base, id: `weather-${date}-uv`, emoji: '🧴', chip: 'UV', priority: 'normal', urgency: 20, title: `${when}: very high UV (${Math.round(d('uv_index_max'))})`, body: 'Sunscreen and a hat if you’re out at midday.' });
       if (!cards.length) cards.push({ ...base, id: `weather-${date}-summary`, emoji: emo, chip: 'Weather', priority: 'low', urgency: 50, title: `${when}: ${desc.toLowerCase()}, ${range}`, body: `${cfg.place || 'Your location'} · rain chance up to ${d('precipitation_probability_max') ?? 0}%. No alerts.` });
       return cards;
-    },
-  });
-
-  // ---------- News / RSS ----------
-  const FEEDS = [
-    { id: 'nyt', name: 'New York Times · Top stories', url: 'https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml', direct: true, cat: 'News' },
-    { id: 'bbc', name: 'BBC News', url: 'https://feeds.bbci.co.uk/news/rss.xml', direct: false, cat: 'News' },
-    { id: 'guardian', name: 'The Guardian · World', url: 'https://www.theguardian.com/world/rss', direct: false, cat: 'News' },
-    { id: 'npr', name: 'NPR News', url: 'https://feeds.npr.org/1001/rss.xml', direct: false, cat: 'News' },
-    { id: 'aljazeera', name: 'Al Jazeera', url: 'https://www.aljazeera.com/xml/rss/all.xml', direct: false, cat: 'News' },
-    { id: 'fox', name: 'Fox News · Latest', url: 'https://moxie.foxnews.com/google-publisher/latest.xml', direct: true, cat: 'News' },
-    { id: 'tagesschau', name: 'tagesschau (Deutsch)', url: 'https://www.tagesschau.de/index~rss2.xml', direct: true, cat: 'News' },
-    { id: 'lemonde', name: 'Le Monde (Français)', url: 'https://www.lemonde.fr/rss/une.xml', direct: false, cat: 'News' },
-    { id: 'nyttech', name: 'New York Times · Technology', url: 'https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml', direct: true, cat: 'Tech' },
-    { id: 'wired', name: 'Wired', url: 'https://www.wired.com/feed/rss', direct: true, cat: 'Tech' },
-    { id: 'verge', name: 'The Verge', url: 'https://www.theverge.com/rss/index.xml', direct: false, cat: 'Tech' },
-    { id: 'ars', name: 'Ars Technica', url: 'https://feeds.arstechnica.com/arstechnica/index', direct: false, cat: 'Tech' },
-    { id: 'hn', name: 'Hacker News · Front page', url: 'https://hnrss.org/frontpage', direct: false, cat: 'Tech' },
-    { id: 'devto', name: 'DEV Community', url: 'https://dev.to/feed', direct: true, cat: 'Tech' },
-    { id: 'nasa', name: 'NASA News', url: 'https://www.nasa.gov/news-release/feed/', direct: true, cat: 'Science' },
-    { id: 'espn', name: 'ESPN · Top headlines', url: 'https://www.espn.com/espn/rss/news', direct: true, cat: 'Sports' },
-  ];
-  R({
-    id: 'news', name: 'News & RSS', category: 'Everyday', emoji: '📰', color: '#7c6cf2', status: 'ready',
-    blurb: 'A few headlines a day from feeds you pick, or any RSS/Atom link.',
-    privacy: 'Feeds marked “direct” are read straight from the publisher. The others go through rss2json.com, a free third-party relay that sees the feed address and your IP address. You can switch the relay off.',
-    canAct: false, defaults: () => ({ feeds: ['nyt'], custom: [], relay: true, max: 5 }),
-    renderSetup(box, cfg, kit) {
-      const sel = new Set(cfg.feeds || []); const groups = {};
-      for (const f of FEEDS) (groups[f.cat] = groups[f.cat] || []).push(f);
-      for (const [cat, list] of Object.entries(groups)) {
-        box.append(h('div', { class: 'f-sub' }, cat));
-        for (const f of list) box.append(h('label', { class: 'f-check' }, h('input', { type: 'checkbox', checked: sel.has(f.id), 'data-feed': f.id, onchange: (e) => { e.target.checked ? sel.add(f.id) : sel.delete(f.id); kit.setCfg({ feeds: [...sel] }); } }), h('span', null, f.name), h('small', { class: f.direct ? 'tag-ok' : 'tag-relay' }, f.direct ? 'direct' : 'via relay')));
-      }
-      const custom = h('textarea', { class: 'f-input', rows: 2, placeholder: 'More feed links, one per line (https://…)', 'aria-label': 'Your own feeds', oninput: (e) => kit.setCfg({ custom: e.target.value.split(/\s+/).filter((x) => /^https?:\/\/\S+\.\S+/i.test(x)).slice(0, 10) }) });
-      custom.value = (cfg.custom || []).join('\n');
-      const max = h('select', { class: 'f-input', 'aria-label': 'How many headlines', onchange: (e) => kit.setCfg({ max: +e.target.value }) }, ...[3, 5, 8].map((n) => h('option', { value: n }, `${n} headlines a day`)));
-      max.value = String(cfg.max || 5);
-      box.append(h('div', { class: 'f-sub' }, 'Your own feeds'), custom, h('label', { class: 'f-label' }, 'How many', max),
-        h('label', { class: 'f-check f-relay' }, h('input', { type: 'checkbox', checked: cfg.relay !== false, onchange: (e) => kit.setCfg({ relay: e.target.checked }) }), h('span', null, 'Use the free feed relay (rss2json.com) for feeds that block browser apps')),
-        h('p', { class: 'f-note' }, 'Privacy: many publishers block browser apps from reading their feeds. For those, rss2json.com (a free third-party service) fetches the feed and passes it on. It sees the feed address and your IP address, but nothing from your other services. Feeds marked “direct” never use it.'));
-    },
-    validate: (cfg) => ((cfg.feeds || []).length + (cfg.custom || []).length ? '' : 'Pick at least one feed.'),
-    async fetch(cfg, ctx) {
-      const list = [...FEEDS.filter((f) => (cfg.feeds || []).includes(f.id)), ...(cfg.custom || []).map((u) => ({ id: hash(u), name: new URL(u).hostname.replace(/^www\./, ''), url: u, direct: null }))];
-      const results = await Promise.allSettled(list.map((f) => M.fetchFeed(f.url, cfg.relay !== false && f.direct !== true, { knownBlocked: f.direct === false }).then((r) => ({ f, r }))));
-      const items = []; const errs = [];
-      results.forEach((x, i) => { if (x.status === 'fulfilled') x.value.r.items.slice(0, 6).forEach((it, k) => items.push({ ...it, rank: k, feed: x.value.f.direct === null ? (x.value.r.title || x.value.f.name) : x.value.f.name, via: x.value.r.via })); else errs.push(`${list[i].name}: ${x.reason.message}`); });
-      if (!items.length && errs.length) throw new FriendlyError(errs[0]);
-      ctx.save({ warn: errs.length ? errs.join(' · ') : '' });
-      items.sort((a, b) => a.rank - b.rank || (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
-      const seen = new Set();
-      return items.filter((it) => it.title && !seen.has(it.title) && seen.add(it.title)).slice(0, cfg.max || 5).map((it, i) => ({
-        id: `news-${hash(it.link || it.title)}`, source: clip(it.feed, 30), emoji: '📰', color: '#7c6cf2', type: 'info', priority: 'low', urgency: 60 + i, chip: 'Headline',
-        title: clip(it.title, 140), body: clip(it.summary || 'Open the card for the link.', 220), meta: it.date && !isNaN(Date.parse(it.date)) ? relIn(new Date(it.date)) : undefined,
-        details: `${it.feed}${it.via === 'relay' ? ' · fetched via rss2json.com' : ' · read directly from the publisher'}`, link: /^https?:/i.test(it.link || '') ? it.link : undefined, linkLabel: 'Read it ↗',
-        gestures: { right: { label: 'Interesting', value: 'interesting' }, left: { label: 'Not for me', value: 'not_for_me' } } }));
     },
   });
 
@@ -299,5 +242,4 @@
       return M.calendarCards(events, { svc: 'ics', source: 'Calendar', emoji: '🗓️', color: '#4f7cff' });
     },
   });
-  M.FEEDS = FEEDS;
 })();

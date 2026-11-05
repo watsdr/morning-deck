@@ -10,8 +10,6 @@ window.MD_FRIENDS_CONFIG = Object.assign({
   ownerName: '',
   // Optional: a public feedback address. Leave empty and feedback goes through the phone's Share sheet instead.
   feedbackEmail: '',
-  // News feeds that block browsers are fetched through this free relay (disclosed in the app; friends can switch it off).
-  rssRelay: 'https://api.rss2json.com/v1/api.json?rss_url=',
   // Universal inbox relay (ntfy). Friends can point it at their own ntfy server in Settings.
   ntfyServer: 'https://ntfy.sh',
 }, window.MD_FRIENDS_CONFIG || {});

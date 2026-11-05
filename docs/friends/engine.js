@@ -162,8 +162,6 @@
         title: 'Review requested: Fix typo in README (#42)', body: 'Example card: example/project · opened by a contributor (sample).', gestures: { right: { label: 'On it', value: 'on_it' }, left: { label: 'Not now', value: 'not_now' } } }),
       s({ id: `sample-inbox-${day}`, service: 'inbox', source: 'Home Assistant', emoji: '🏠', color: '#18bcf2', type: 'info', priority: 'normal', urgency: 40, chip: 'Universal inbox', createdAt: ago(15),
         title: 'Washing machine finished', body: 'Example card: anything that can send a web request (Zapier, IFTTT, Make, Shortcuts, Home Assistant) can drop cards here.' }),
-      s({ id: `sample-news-${day}`, service: 'news', source: 'News', emoji: '📰', color: '#7c6cf2', type: 'info', priority: 'low', urgency: 60, chip: 'Headline', createdAt: ago(90),
-        title: 'City opens three new bike lanes downtown', body: 'Example card: a made-up headline. Connect News and pick your own feeds.', gestures: { right: { label: 'Interesting', value: 'interesting' }, left: { label: 'Not for me', value: 'not_for_me' } } }),
       s({ id: `sample-manual-${day}`, service: 'manual', source: 'Reminder', emoji: '🪴', color: '#19c37d', type: 'question', priority: 'low', urgency: 55, chip: 'Your reminder', createdAt: ago(5),
         title: 'Water the plants', body: 'Example card: reminders you add yourself, once or on repeat.', generic: true }),
     ].map((c) => normalize(c, c.service));

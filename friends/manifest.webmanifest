@@ -2,7 +2,7 @@
   "id": "/morning-deck/friends/",
   "name": "Morning Deck",
   "short_name": "Morning Deck",
-  "description": "Your day in one deck of swipe cards: weather, calendar, tasks, mail, news and your own automations. Free, private, runs on your phone.",
+  "description": "Your day in one deck of swipe cards: weather, calendar, tasks, mail and your own automations. Free, private, runs on your phone.",
   "start_url": "/morning-deck/friends/?source=pwa",
   "scope": "/morning-deck/friends/",
   "display": "standalone",

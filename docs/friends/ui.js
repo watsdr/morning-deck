@@ -43,7 +43,7 @@
     o.node.append(h('div', { class: 'mdf-landing-inner' },
       h('img', { class: 'mdf-hero-icon', src: 'icons/icon-192.png', alt: '', width: 88, height: 88 }),
       h('h1', null, 'Your day, one swipe at a time'),
-      h('p', { class: 'mdf-lede' }, 'Each morning, Morning Deck turns your weather, calendar, tasks, mail, headlines and your own automations into a short deck of cards. Swipe each one: done, not now, later.'),
+      h('p', { class: 'mdf-lede' }, 'Each morning, Morning Deck turns your weather, calendar, tasks, mail and your own automations into a short deck of cards. Swipe each one: done, not now, later.'),
       h('ul', { class: 'mdf-points' },
         h('li', null, h('span', null, '🔒'), h('div', null, h('b', null, 'Private. '), 'Everything stays on this phone. There’s no account and no server, and nobody else sees your data.')),
         h('li', null, h('span', null, '🆓'), h('div', null, h('b', null, 'Free. '), 'It runs in your browser and installs like an app.')),

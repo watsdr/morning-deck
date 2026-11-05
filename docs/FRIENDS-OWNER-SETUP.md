@@ -1,7 +1,7 @@
 # Morning Deck for Friends: one-time owner setup (Google + Microsoft sign-in)
 
 Morning Deck for Friends (`https://watsdr.github.io/morning-deck/friends/`) runs entirely in each friend's browser.
-Most services work with **no setup at all**: Weather, News & RSS, My reminders, Calendar link (ICS), Todoist, GitHub and the Universal inbox.
+Most services work with **no setup at all**: Weather, My reminders, Calendar link (ICS), Todoist, GitHub and the Universal inbox.
 
 Google (Calendar, Gmail, Tasks) and Microsoft (Outlook mail and calendar, To Do) are different: each requires the app to be
 **registered once** by whoever publishes it. Registering is free. It produces a **client ID**, which is a public identifier and
