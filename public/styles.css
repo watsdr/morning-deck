@@ -964,3 +964,22 @@ html.reduce-fx .blob, html.reduce-fx .stars { animation: none !important; }
   .counter { min-width: 46px; padding: 0 8px; }
   .topbar:has(.install-btn:not([hidden])) .logo { display: none; }
 }
+
+/* ---------- UI polish pass (Nov 5 2026, taste review at 390x844) ---------- */
+/* 1. Card meta chips and the Details label: sentence case at a readable size, no tracked caps. */
+.chip { text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+.peek::before { content: "Details"; letter-spacing: 0; font-size: 12.5px; }
+/* 2. Card body: never sliced mid-line; it keeps whole lines and gives way to the options list. */
+.card .body { flex: none; -webkit-line-clamp: 3; }
+/* 3. All-caught-up screen in light theme: the subline and the refresh button were near-invisible on the pale sky. */
+html[data-theme="light"] .cleared-sub { color: var(--ink-2); }
+html[data-theme="light"] .cleared .ghost-btn { background: var(--ink); color: #fff; border-color: transparent; }
+/* 4. Skipped & snoozed / Insights / Recap sections: heading over its explanation, one left edge, clearer step. */
+.ins-sec { margin: 0 0 22px; }
+.ins-sec-head { display: block; margin: 0 4px 10px; }
+.ins-sec-head h4 { font-size: 17px; letter-spacing: -.01em; }
+.ins-sec-head small { display: block; margin-top: 2px; font-size: 13px; text-align: left; }
+/* 5. Press feedback on Settings rows and the empty-state button (transform only, reduced-motion safe). */
+.set-row, .cleared .ghost-btn { transition: transform .12s ease-out; }
+.set-row:active, .cleared .ghost-btn:active { transform: scale(.98); }
+@media (prefers-reduced-motion: reduce) { .set-row:active, .cleared .ghost-btn:active { transform: none; } }
