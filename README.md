@@ -1,4 +1,4 @@
-# Morning Deck (v0)
+# Morning Deck (v1.0.0)
 
 One deck of swipe cards each morning with every question Derek's bots have for him.
 Installable PWA (Android Chrome) + a tiny zero-dependency Node API with a JSON store.

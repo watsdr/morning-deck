@@ -180,7 +180,7 @@ html[data-theme=light]{color-scheme:light;--bg:linear-gradient(180deg,#e9e3ff,#f
 .md-lock .in{padding:28px 24px;max-width:340px;width:100%;box-sizing:border-box}.md-lock h1{font-size:22px;margin:12px 0 6px}.md-lock p{color:var(--sub);line-height:1.5;margin:8px 0;font-size:15px}
 .md-lock .note{background:var(--note);color:var(--fg);border-radius:10px;padding:8px 10px;font-size:14px}
 .md-lock form{display:grid;gap:10px;margin:16px 0 8px}.md-lock textarea{font:inherit;font-size:16px;min-height:64px;resize:vertical;border-radius:12px;border:1px solid var(--line);background:var(--box);color:var(--fg);padding:10px 12px;box-sizing:border-box;width:100%}
-.md-lock button{font:inherit;font-weight:600;font-size:16px;border:0;border-radius:12px;padding:12px;background:var(--btn);color:var(--btnfg);cursor:pointer}.md-lock button:disabled{opacity:.6}
+.md-lock button{font:inherit;font-weight:600;font-size:16px;border:0;border-radius:12px;padding:12px;background:var(--btn);color:var(--btnfg);cursor:pointer;width:100%;box-sizing:border-box}.md-lock button:disabled{opacity:.6}.md-lock #mdDev{display:grid;gap:10px;margin:0}
 .md-lock .err{color:var(--err);min-height:1.4em;font-size:14px}.md-lock small{color:var(--sub);font-size:13px;line-height:1.45;display:block}`;
 // Form logic, inline on the page; app.js runs the same markup/script when an /api call 401s (it GETs /signin).
 // Installed app with no cookie: trade its stored device key for a fresh cookie, once per tab (no loops).
