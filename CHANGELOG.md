@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — UX streamline pass (2026-12-11, branch ux-streamline-2026-12-11)
+
+- Calmer card at rest: the four edge gesture pills are gone (the action bar already names each gesture); the active one still lights up while you drag. The card gets that room back, so Details shows more and labels no longer truncate at 360px.
+- Clean stack edges: cards two back show only paper, so no clipped text peeks out under the top card.
+- Real spring easing: CSS linear() springs for pops, buttons and the card that rises to the top (cubic-bezier fallback).
+- 44px tap targets for Insights, Settings, Undo and Reply at 360px; the action bar no longer squeezes them.
+- Undo toast shows a draining countdown line; Undo gives a light haptic.
+- The deck behind the reply sheet is inert while the sheet is open.
+- color-scheme meta follows the theme toggle; theme switch cross-fades via a View Transition (off under reduced motion).
+- IME-safe keys: deck shortcuts ignore keys during IME composition.
+- Service worker cache md-v34.
+
 ## v1.0.0 — 2026-11-05
 
 First tagged release of Morning Deck (PWA + private Node server).

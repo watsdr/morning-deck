@@ -983,3 +983,55 @@ html[data-theme="light"] .cleared .ghost-btn { background: var(--ink); color: #f
 .set-row, .cleared .ghost-btn { transition: transform .12s ease-out; }
 .set-row:active, .cleared .ghost-btn:active { transform: scale(.98); }
 @media (prefers-reduced-motion: reduce) { .set-row:active, .cleared .ghost-btn:active { transform: none; } }
+
+/* ---------- UX streamline pass (Dec 11 2026, 360x780 + 390x844 phone proof) ---------- */
+/* 1. Real springs: linear() curves sampled from damped springs (zeta .52 for pops/buttons, .78 for the card that
+      rises to the top). Browsers without linear() keep the cubic-bezier fallbacks above. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring: linear(0, 0.095 1.7%, 0.251 4.1%, 0.440 6.7%, 0.640 9.6%, 0.826 12.7%, 0.978 16.0%, 1.086 19.4%, 1.146 22.9%, 1.165 26.6%, 1.152 30.3%, 1.119 34.1%, 1.078 38.0%, 1.039 42.0%, 1.008 46.1%, 0.987 50.3%, 0.977 54.5%, 0.976 58.8%, 0.980 63.2%, 0.986 67.6%, 0.993 72.0%, 0.998 76.6%, 1.002 81.2%, 1.003 85.8%, 1.003 90.5%, 1.003 95.2%, 1);
+    --spring-soft: linear(0, 0.070 1.7%, 0.171 4.1%, 0.287 6.7%, 0.408 9.6%, 0.527 12.7%, 0.637 16.0%, 0.734 19.4%, 0.817 22.9%, 0.883 26.6%, 0.934 30.3%, 0.971 34.1%, 0.997 38.0%, 1.013 42.0%, 1.021 46.1%, 1.024 50.3%, 1.024 54.5%, 1.021 58.8%, 1.017 63.2%, 1.014 67.6%, 1.010 72.0%, 1.007 76.6%, 1.005 81.2%, 1.003 85.8%, 1.001 90.5%, 1.000 95.2%, 1);
+  }
+}
+/* 2. One set of labels at rest: the action bar names every gesture, so the card no longer repeats them as four edge
+      pills (they truncated at 360px and ate 62px of the card). The active direction's pill still lights up while
+      dragging, next to the stamp; the triple-tap line steps aside during a drag. */
+.card .hint:not(.active) { opacity: 0; }
+.card { padding-top: 34px; padding-bottom: 24px; }
+.card .tap-hint { transition: opacity .2s ease-out; }
+.card.dragging .tap-hint { opacity: 0; }
+/* 3. Clean stack edges: cards two or more back show only their paper, so no clipped text peeks out under the top
+      card. The card directly behind keeps its content (it is what a drag reveals). */
+.card > :is(.card-head, .chips, .due-line, h2, .body, .options, .peek, .tap-hint, .fb-ideas, .fb-sun, .ribbon) { transition: opacity .3s ease-out; }
+.card:is([data-depth="2"], [data-depth="3"]) > :is(.card-head, .chips, .due-line, h2, .body, .options, .peek, .tap-hint, .fb-ideas, .fb-sun, .ribbon) { opacity: 0; }
+/* 4. Every control is a real 44px box, and the bar never squeezes Undo/Reply below it. */
+.icon-btn { width: 44px; height: 44px; }
+.act { flex: none; }
+.act-undo, .act-tap3 { width: 44px; height: 44px; }
+@media (max-width: 380px) {
+  .actions { gap: 6px; padding-left: 6px; padding-right: 6px; }
+  .act { width: 48px; height: 48px; }
+  .act.big { width: 60px; height: 60px; }
+  .act-undo, .act-tap3 { width: 44px; height: 44px; }
+  .topbar .logo { width: 34px; height: 34px; }
+}
+.toast-act { min-height: 40px; }
+/* 5. Tighter chrome above the fold: the card gets the room. */
+.app-tiles { padding-bottom: 8px; }
+.stage { margin-top: 10px; }
+/* 6. Undo countdown: a thin line under the toast drains while Undo is still offered. */
+.toast .toast-time { position: absolute; left: 18px; right: 18px; bottom: 3px; height: 2px; border-radius: 2px; background: currentColor; opacity: .4;
+  transform-origin: left center; animation: toastTime var(--ms, 4000ms) linear forwards; pointer-events: none; }
+@keyframes toastTime { to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .toast .toast-time { animation: none; display: none; } }
+html.reduce-fx .toast .toast-time { display: none; }
+/* 7. Theme switch cross-fades with a same-document View Transition (skipped under reduced motion). */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .32s; animation-timing-function: ease-out; }
+/* 8. Taller phones: Details uses the room the edge pills gave back instead of leaving a blank band. */
+@media (min-height: 820px) { .card .peek { max-height: 13.5em; } }
+/* 9. Light theme recap: the cleared list was dark-purple rows under dark ink; give it paper rows with AA text. */
+html[data-theme="light"] .summary-list li { background: rgba(255, 255, 255, .74); border-color: rgba(29, 24, 50, .1); box-shadow: 0 6px 16px -10px rgba(60, 30, 90, .35); }
+html[data-theme="light"] .summary-list .t small { color: var(--ink-2); }
+html[data-theme="light"] .summary-list .e { background: rgba(29, 24, 50, .06); }
+/* 10. With the Install pill showing, the logo yields on every phone width so "Morning Deck" stays whole. */
+@media (max-width: 440px) { .topbar:has(.install-btn:not([hidden])) .logo { display: none; } }

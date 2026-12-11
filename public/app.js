@@ -25,7 +25,7 @@
   // Patterns follow Sound Smith haptics-mix-v1 (cleaned): no pulse < 10 ms, no gap < 50 ms (Android can't render/discern less).
   const cleanVib = (p) => (Array.isArray(p) ? p : [p]).map((v, i) => (i % 2 ? Math.max(50, v) : clamp(v, 10, 40)));
   const buzz = (p) => { if (!prefs.haptics || typeof navigator.vibrate !== 'function') return; try { navigator.vibrate(cleanVib(p)); } catch (_) {} };
-  const HAPTIC = { arm: 10, right: [12, 50, 18], left: [18], up: [10, 50, 10], down: [10], tap3: [12, 50, 18], cleared: [30, 50, 30, 50, 40] };
+  const HAPTIC = { arm: 10, right: [12, 50, 18], left: [18], up: [10, 50, 10], down: [10], tap3: [12, 50, 18], undo: [10, 60, 10], cleared: [30, 50, 30, 50, 40] };
   // Sound: one shared WebAudio context, created/unlocked on the first tap after Sound is turned on. Everything is
   // synthesized here (no audio files): swish = filtered noise ~120 ms, thunk = short pitched-down sine, chime = 3 rising notes.
   const sfx = (() => {
@@ -204,6 +204,8 @@
       const b = h('button', { type: 'button', class: 'toast-act', 'aria-label': action.aria || action.label }, action.label);
       b.addEventListener('click', (e) => { e.stopPropagation(); el.toast.classList.remove('show'); action.run(); });
       el.toast.append(b);
+      el.toast.style.setProperty('--ms', ms + 'ms');
+      el.toast.append(h('span', { class: 'toast-time', 'aria-hidden': 'true' })); // drains while Undo is on offer
     }
     el.toast.classList.toggle('long', ms > 2500);
     el.toast.classList.add('show');
@@ -1048,7 +1050,7 @@
     setSheetMode(gesture);
     renderVoice(card);
     if (dragReset.sheet) dragReset.sheet();
-    el.sheetWrap.classList.remove('closing', 'kb'); el.sheetWrap.hidden = false;
+    el.sheetWrap.classList.remove('closing', 'kb'); el.sheetWrap.hidden = false; el.app.inert = true; // the deck behind the sheet is out of the tab order and the a11y tree
     syncViewport();
     // No auto-focus: the keyboard only opens when the text box is tapped.
   }
@@ -1142,6 +1144,7 @@
     stopVoice();
     if (!state.sheetCard) return;
     state.sheetCard = null;
+    el.app.inert = false;
     el.reply.blur();
     const done = () => { if (state.sheetCard) return; /* reopened meanwhile */ el.sheetWrap.hidden = true; el.sheetWrap.classList.remove('closing', 'kb'); state.sheetGesture = 'tap3'; clearPhotos(); };
     if (reduced()) return done();
@@ -1378,6 +1381,7 @@
       springBack(node, { x: from[0], y: from[1], rot: from[2] }, { x: 0, y: 0 });
     }
     toast(`Undone · ${entry.card.source}`, COLORS.undo); sfx.cue('undo');
+    buzz(HAPTIC.undo);
     const sync = undoQueue = undoQueue.catch(() => {}).then(() => syncUndo(entry));
     syncChain.set(entry.card.id, sync);
     try { await sync; }
@@ -1469,11 +1473,12 @@
   el.photoInput.addEventListener('change', onPhotosPicked);
   el.status.addEventListener('click', () => flushOutbox().then((n) => { if (!n) toast('All synced', COLORS.right); }));
   el.save.addEventListener('click', saveReply);
-  el.reply.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) saveReply(); });
+  el.reply.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); saveReply(); } });
   document.addEventListener('keydown', (e) => {
     if (state.sheetCard) { if (e.key === 'Escape') closeSheet(); return; }
     if (panels.open()) { if (e.key === 'Escape') panels.closeTop(); return; }
     if (e.target.closest && e.target.closest('textarea,input')) return;
+    if (e.isComposing || e.keyCode === 229) return; // IME composition: never treat its keys as deck shortcuts
     const map = { ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down' };
     if (map[e.key]) { e.preventDefault(); swipe(map[e.key]); }
     else if (e.key === 'Enter' || e.key === 'r') { e.preventDefault(); openSheet(state.deck[0]); }
@@ -1625,7 +1630,8 @@
   }
   const currentTheme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
   document.querySelectorAll('[data-theme-opt]').forEach((b) => b.addEventListener('click', () => {
-    const t = b.dataset.themeOpt; try { localStorage.setItem(THEME_KEY, t); } catch (_) {} applyTheme(t);
+    const t = b.dataset.themeOpt; try { localStorage.setItem(THEME_KEY, t); } catch (_) {}
+    if (document.startViewTransition && !reduced() && t !== currentTheme()) document.startViewTransition(() => applyTheme(t)); else applyTheme(t);
   }));
   applyTheme(currentTheme());
   for (const [k, id] of [['sound', 'soundToggle'], ['ambient', 'ambientToggle'], ['haptics', 'hapticsToggle'], ['reduceFx', 'reduceFxToggle']]) {
