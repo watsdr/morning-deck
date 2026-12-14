@@ -15,6 +15,9 @@
 
 ## Log
 Newest first. Add an entry; never edit an older one.
+On a status conflict, the newer entry wins; never drop a log entry.
+
+### Dec 14 2026 — grok: added conflict rule; PR approved by Derek for squash-merge.
 
 ### 2026-12-14 Grok, branch `grok/bootstrap-agents-md`
 - Done: added `AGENTS.md` (shared rules for Claude and Grok) and this `HANDOFF.md` in the bootstrap draft pull request.
