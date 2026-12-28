@@ -385,7 +385,7 @@ html.reduce-fx .card, html.reduce-fx .card * { transition-duration: .01s !import
 .act:active { transform: scale(.88); }
 .act[data-g] { will-change: transform; }
 .actions.live .act { transition: none; }
-.act:hover:not(:disabled) { transform: translateY(-2px); }
+@media (hover: hover) and (pointer: fine) { .act:hover:not(:disabled) { transform: translateY(-2px); } }
 .act:disabled { opacity: .4; cursor: default; }
 .act-left { --c: var(--left-ink); }
 .act-right { --c: var(--right-ink); }
@@ -1035,3 +1035,16 @@ html[data-theme="light"] .summary-list .t small { color: var(--ink-2); }
 html[data-theme="light"] .summary-list .e { background: rgba(29, 24, 50, .06); }
 /* 10. With the Install pill showing, the logo yields on every phone width so "Morning Deck" stays whole. */
 @media (max-width: 440px) { .topbar:has(.install-btn:not([hidden])) .logo { display: none; } }
+
+/* ---------- Last-mile polish pass (Dec 28 2026, last-mile audit at 360x780, 390x844 and desktop) ---------- */
+/* 1. Header greeting: "Good evening, Derek · Mon, Dec 28" was cut to "Good evening, Derek…" on 360-390px phones.
+      On phones it may wrap to a second line, so the date stays readable. The full string stays in the DOM. */
+@media (max-width: 440px) {
+  .brand p { white-space: normal; overflow: visible; text-overflow: clip; text-wrap: balance; }
+}
+/* 2. Hover lift only where a pointer can hover: the .act:hover rule now sits inside @media (hover: hover) and (pointer: fine), so a tap on a phone does not leave a button raised. */
+/* 3. Exits ease out (they used ease-in, which starts slow). */
+.sheet-wrap.closing .sheet { animation-timing-function: ease-out; }
+.thumb.leaving { animation-timing-function: ease-out; }
+/* 4. Tour "Skip" was 43px tall; now a 44px touch target. */
+.tour-skip { min-height: 44px; }

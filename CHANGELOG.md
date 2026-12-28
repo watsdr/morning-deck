@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — last-mile polish pass (2026-12-28, branch last-mile-polish-2026-12-28)
+
+- Header greeting no longer cuts off at "Good evening, Derek…" on 360–390px phones; it wraps to a second line so the date stays visible.
+- Action-button hover lift only applies on devices that can hover, so a tap on a phone no longer leaves a button raised.
+- Reply sheet and photo-thumbnail exits ease out instead of ease-in.
+- Tour "Skip" button raised from 43px to a 44px touch target.
+- Service worker cache md-v35.
+
 ## Unreleased — UX streamline pass (2026-12-11, branch ux-streamline-2026-12-11)
 
 - Calmer card at rest: the four edge gesture pills are gone (the action bar already names each gesture); the active one still lights up while you drag. The card gets that room back, so Details shows more and labels no longer truncate at 360px.
